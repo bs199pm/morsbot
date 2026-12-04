@@ -1,0 +1,27 @@
+<div class="card" [presentation]="presentation">
+  <div class="heading"><h2>Trial #{{number}}</h2><span>{{label}}</span></div>
+  <div class="heading"><span>Complaint by</span><member-name [memberId]="accuser" /></div>
+  <div class="heading"><span>Accused</span><member-name [memberId]="accused" /></div>
+  <p class="description">{{description}}</p>
+  @if (stage === 'review') {
+    <div class="actions">
+      <embed-button id="approve" variant="primary" [action]="reviewAction" [actionArgs]="{trial: trial, step: 'approve', stage: stage}" label="Approve trial" />
+      <embed-button id="reject" [action]="reviewAction" [actionArgs]="{trial: trial, step: 'reject', stage: stage}" label="Reject complaint" />
+    </div>
+  } @else if (stage === 'verdict' || stage === 'punishment') {
+    <p class="muted">Ends: {{endsAt}}</p>
+    <p class="muted">The accuser and accused cannot vote. You can change your vote until this round ends.</p>
+    @if (stage === 'punishment') {<p class="muted">Only verdict voters may vote here. The winning punishment applies automatically. Ties need staff review.</p>}
+    <div class="choices">
+      @for (choice of choices; track choice.value) {
+        <embed-button [id]="'vote-' + choice.value" [action]="voteAction" [actionArgs]="{trial: trial, stage: stage, choice: choice.value}" [label]="choice.label" />
+      }
+    </div>
+    <p>{{total}} voters</p>
+  }
+  @if (outcome) {<p class="outcome">{{outcome}}</p>}
+  @if (stage === 'completed') {
+    @for (choice of choices; track choice.value) {<p>{{choice.label}}: {{choice.count}}</p>}
+  }
+  <p id="notice" class="notice">{{notice}}</p>
+</div>

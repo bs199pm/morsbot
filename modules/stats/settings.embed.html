@@ -1,0 +1,14 @@
+<div class="card" [presentation]="presentation" [script]="script">
+  <div class="heading">
+    <h2>Stats</h2>
+    <div class="toggle"><span>Enable</span><embed-toggle id="enabled" name="enabled" label="Enable Stats" [checked]="enabled" /></div>
+  </div>
+  <div class="hidden"><input [field]="{name: 'revision', label: 'Settings version', kind: 'text', max_length: 64, value: revision}" /></div>
+  <category-selector label="Stats category" [categoryId]="categoryId" [directoryVersion]="categoryDirectoryVersion" [choice]="categoryChoice" [categoryLabel]="categoryLabel" [categoryOptions]="categoryOptions" />
+  <channel-selector label="Top Yapper award channel" [channelId]="channelId" [directoryVersion]="directoryVersion" [choice]="choice" [channelLabel]="channelLabel" [channelOptions]="channelOptions" [anchorToTrigger]="true" />
+  <div class="actions">
+    <embed-button id="save-stats" variant="primary" [action]="action" [actionArgs]="{step: 'save'}" label="Save settings" />
+    <embed-button id="preview-stats" [action]="action" [actionArgs]="{step: 'preview'}" label="Preview award" />
+  </div>
+  <p id="notice" class="muted">{{notice}}</p>
+</div>

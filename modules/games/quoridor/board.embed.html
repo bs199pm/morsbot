@@ -1,0 +1,40 @@
+<div class="card" [presentation]="presentation">
+  <h2>Quoridor</h2>
+  @if (stage === 'posted') {
+    <p>Lobby posted in this channel. Join and play on that card.</p>
+  } @else {
+    <div class="players">
+      @for (player of players; track player.side) {
+        <div class="player" [attributes]="{class:'player','data-side':''+player.side,'data-active':player.active?'true':'false'}">
+          @if (player.id) {<img class="avatar" [attributes]="{'aria-label':player.name+' profile picture'}" [image]="{asset:{kind:'member_avatar',member_id:player.id},alt:player.name}" />}
+          <div class="identity">@if (player.id) {<member-name class="name" [memberId]="player.id" />} @else {<span class="name">{{player.name}}</span>}<span class="note">{{player.note}}</span></div>
+        </div>
+      }
+    </div>
+    @if (stage === 'lobby') {
+      <button id="join-game" class="action" [action]="action" [actionArgs]="{game:game,version:version,step:'join'}">Join game</button>
+    } @else {
+      <div class="board" [attributes]="{class:'board',role:'group','aria-label':'Quoridor board'}">
+        @for (cell of cells; track cell.index) {
+          @if (cell.target) {
+            <button [id]="'square-'+cell.index" [attributes]="{class:cell.className,'aria-label':cell.label}" [action]="action" [actionArgs]="{game:game,version:version,step:'move',cell:cell.index}">·</button>
+          } @else {
+            <span [attributes]="{class:cell.className,role:'img','aria-label':cell.label}">{{cell.symbol}}</span>
+          }
+        }
+        @for (wall of walls; track $index) {<span [attributes]="{class:wall.className,role:'img','aria-label':wall.label}"></span>}
+        @for (slot of slots; track slot.index) {
+          <button [id]="'wall-'+slot.index" [attributes]="slot.legal?{class:slot.className,'aria-label':slot.label}:{class:slot.className,'aria-label':slot.label,disabled:'disabled'}" [action]="action" [actionArgs]="{game:game,version:version,step:'wall',cell:slot.index}">{{slot.label}}</button>
+        }
+      </div>
+      @if (stage === 'playing') {
+        <div class="controls" [attributes]="{class:'controls'}">
+          @for (control of tools; track control.id) {
+            <button [id]="'tool-'+control.id" class="action" [attributes]="control.disabled?{'aria-pressed':tool===control.id?'true':'false',disabled:'disabled'}:{'aria-pressed':tool===control.id?'true':'false'}" [action]="action" [actionArgs]="{game:game,version:version,step:'tool',tool:control.id}">{{control.label}}</button>
+          }
+        </div>
+      }
+      @if (stage === 'finished') {<p class="result" [attributes]="{role:'status','aria-live':'polite'}">@if (winnerId) {<member-name [memberId]="winnerId" />}{{result}}</p>}
+    }
+  }
+</div>

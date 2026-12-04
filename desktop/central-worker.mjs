@@ -1,0 +1,381 @@
+import {slashCommands} from '@pulchra/standard-library/commands';
+import {enableCentralCards} from '../.build/modules/shared/render-card.js';
+import {MorsbotModule} from '../.build/modules/morsbot.js';
+import {communityBuilder,dailyStreak, levels, trials, cleanStreak, morsReply, starboard, welcomeLeave, stats, polls, games, roles, leaderboard,music} from '../.build/commands.js';
+import {reloadControls, commandEnabled} from '../.build/modules/global-controls.js';
+import {terminalLog,withLogContext} from '@pulchra/standard-library/logging';
+import {startBotHost, connectBotAccount} from './central-account.mjs';
+import {commandOfferWindow,prepareChannelKeys,startCommunitySchedules,consumeMemberChanges,consumeChannelChanges, dispatchPrivateCommand, publishInitialCatalog, replenishCommandPrekey, installationPrekeyScope} from './central-commands.mjs';
+import {newRequestId} from '@pulchra/standard-library';
+import {publishSavedProfile} from './profile.mjs';
+import {requestBotAdmission, checkBotAdmission} from './central-invitation.mjs';
+import path from 'node:path';
+import {readCommandStream} from './command-reader.mjs';
+
+// The parent supplies credentials on stdin. They never appear in process arguments.
+async function readSettings() {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of process.stdin) {
+    size += chunk.length;
+    if (size > 65536) throw Error('Worker configuration exceeds limit.');
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+const lifetime = new AbortController();
+const stop = () => lifetime.abort();
+process.on('SIGINT', stop);
+process.on('SIGTERM', stop);
+process.on('disconnect', stop);
+process.on('message', message => {
+  if (message?.type === 'stop') stop();
+  if (message?.type === 'apply-modules') {
+    try {
+      reloadControls();
+      process.send?.({type:'modules-applied',requestId:message.requestId});
+    } catch {
+      process.send?.({type:'modules-applied',requestId:message.requestId,error:'Could not load saved module controls.'});
+    }
+  }
+});
+process.on('pulchra-bot:kill', stop);
+process.on('pulchra-bot:restart', () => { process.exitCode = 75; stop(); });
+let host;
+try {
+  const settings = await readSettings();
+  host = await startBotHost(settings);
+  const identity = await connectBotAccount(host.client, settings.account,
+    {dataDirectory:process.env.MORSBOT_DATA_ROOT && path.dirname(process.env.MORSBOT_DATA_ROOT)});
+  const publishProfile=()=>publishSavedProfile(host.client,process.env.MORSBOT_CONFIG_ROOT,identity.identityId,settings.account.username,lifetime.signal);
+  let profileScope=process.env.MORSBOT_CONFIG_ROOT && await publishProfile();
+  let profileDirty=false;
+  let profileRetry, profileAttempts=0;
+  lifetime.signal.addEventListener('abort',()=>clearTimeout(profileRetry),{once:true});
+  process.on('message',async message=>{
+    if(message?.type!=='apply-profile') return;
+    try { profileScope=await publishProfile(); process.send?.({type:'profile-applied',requestId:message.requestId}); }
+    catch { process.send?.({type:'profile-applied',requestId:message.requestId,error:'Could not publish the saved profile to the directory.'}); }
+  });
+  const restored = new Set(settings.scopeIds);
+  const pending = [];
+  if (settings.invite) {
+    if (!profileScope) await host.client.identity.publish({username:settings.account.username, displayName:'Morsbot', listed:true});
+    await requestBotAdmission(host.client, settings.invite, newRequestId());
+  }
+  const issuers = new Map();
+  let after;
+  do {
+    const page = await host.client.invite.outgoing({limit:32, ...(after ? {after} : {})});
+    for (const request of page.items) {
+      if (request.observedStatus === 'rejected') continue;
+      if (request.preview?.scopeId === request.scopeId) issuers.set(request.scopeId,request.preview);
+      if (request.keyStatus === 'ready') { restored.add(request.scopeId); continue; }
+      pending.push({...request});
+    }
+    after = page.next;
+  } while (after);
+  process.send?.({type:'host-pending',communities:pending.map(r=>({scopeId:r.scopeId,name:r.preview?.preview?.name ?? 'New community'}))});
+  for (const community of (await host.client.community.list()).communities) {
+    if (community.kind === 'community' && !pending.some(r=>r.scopeId===community.scopeId)) restored.add(community.scopeId);
+  }
+  enableCentralCards();
+  const commands = [...slashCommands(new MorsbotModule(), {module:'morsbot'}),
+    ...slashCommands(music,{module:'music'}),
+    ...slashCommands(communityBuilder,{module:'community-builder'}),
+    ...slashCommands(welcomeLeave,{module:'welcome-leave'}),...slashCommands(stats,{module:'stats'}),
+    ...slashCommands(polls,{module:'polls'}),...slashCommands(games,{module:'games'}),...slashCommands(roles,{module:'roles'}),
+    ...slashCommands(leaderboard,{module:'leaderboard'}),
+    ...slashCommands(starboard,{module:'starboard'}),
+    ...slashCommands(morsReply,{module:'morsreply'}),
+    ...slashCommands(cleanStreak,{module:'clean-streak'}),
+    ...slashCommands(trials,{module:'trials'}),
+    ...slashCommands(dailyStreak,{module:'daily-streak'}),
+    ...slashCommands(levels,{module:'levels'})];
+  const scopes = new Map();
+  const offerWindows = new Map();
+  const avatarIds = new Map();
+  const previousAppearance = new Map();
+  const appearanceChanges = new Set();
+  const channelChanges = new Set();
+  const channelRoots=new Map(),dirtyChannels=new Set(),pendingNotices=new Set();
+  async function refreshAvatar(scopeId) {
+    const {details} = await host.client.community.appearance(scopeId);
+    const appearance = {name:details.name, description:details.description, 'theme color':details.themeColor,
+      icon:details.avatarFileId, banner:details.bannerFileId};
+    const previous = previousAppearance.get(scopeId);
+    previousAppearance.set(scopeId,appearance);
+    if (previous) {
+      const changed = Object.keys(appearance).filter(field=>appearance[field] !== previous[field]);
+      if (changed.length) terminalLog('Community profile changed: '+changed.join(', '),
+        {source:'morsbot.worker',communityId:scopeId,fields:{event:'community_profile_changed',changed}});
+    }
+    const fileId = details.avatarStillFileId ?? details.avatarFileId;
+    if (avatarIds.get(scopeId) === fileId) return;
+    let avatar = null;
+    if (fileId) {
+      for (let step=0;step<70;step++) {
+        if ((await host.client.file.download(fileId)).availableLocally) break;
+        if (step===69) return;
+      }
+      const content = await host.client.file.content(fileId);
+      if (content.mimeType !== 'image/webp' || content.contentBase64.length+23 > 3*1024*1024) return;
+      avatar = 'data:image/webp;base64,'+content.contentBase64;
+    }
+    process.send?.({type:'community-avatar',id:scopeId,avatar});
+    avatarIds.set(scopeId,fileId);
+  }
+  let nextPass = Promise.withResolvers();
+  const wake = () => nextPass.resolve();
+  const renewPresence = new Set();
+  const presenceTimers = new Map();
+  async function publishPresence() {
+    const scopeId=identity.identityId;
+    const receipt=await host.client.signals.publish({scopeId,kind:'presence',active:true,presence:music.inCall?'busy':'online'},{signal:lifetime.signal});
+    clearTimeout(presenceTimers.get(scopeId));
+    presenceTimers.set(scopeId,setTimeout(()=>{
+      renewPresence.add(scopeId);
+      wake();
+    },Math.max(1,Number(receipt.expiresAt)*1000-Date.now()-5000)));
+  }
+  music.onCallChanged=()=>{renewPresence.add(identity.identityId);wake();};
+  await publishPresence();
+  const displayReceipts=new Map();
+  const displayChanges=new Set();
+  function watchDisplay(scopeId,operationId,listener,communityId,attribution){
+    // Signed display receipts can arrive after the first reply reaches the user.
+    if(displayReceipts.size>=1024) displayReceipts.delete(displayReceipts.keys().next().value);
+    displayReceipts.set(scopeId,{operationId,listener,communityId,attribution,expires:Date.now()+86400000});
+    displayChanges.add(scopeId);
+    wake();
+  }
+  const commandReaders=new Map();
+  const consumedOffers=new Map();
+  async function watchCommands(scope,keyScope,signal){
+    await readCommandStream(host.client,scope,{signal,
+      dispatch:async call=>{
+        const receivedAt=performance.now();
+        process.send?.({type:'metrics',events:1});
+        await dispatchPrivateCommand(host.client, call, commands.filter(c=>commandEnabled(c.module,c.name)), {signal,root:scope,issuer:issuers.get(scope),receivedAt,watchDisplay});
+      },consumed:call=>{
+        const {scopeId,callerIdentity,callerDevice}=call;
+        consumedOffers.set(scopeId,{keyScope,scopeId,callerIdentity,callerDevice});
+        wake();
+      },onRetry:(error,retryMs)=>terminalLog('Command stream interrupted; reconnecting automatically',
+        {source:'morsbot.worker',level:'warn',communityId:scope,fields:{code:error.code??error.name,retryMs}})});
+  }
+  async function activate(scopeId) {
+    const installation = await host.client.bot.inspect({scopeId, botIdentity:identity.identityId});
+    if (!installation?.active) return;
+    const community = await host.client.community.get(scopeId);
+    const catalog = await publishInitialCatalog(host.client,scopeId,installation,commands,issuers.get(scopeId));
+    if (catalog !== 'available') terminalLog('Command publication is pending for the joined community',{source:'morsbot.worker',level:'warn',fields:{reason:catalog}});
+    if(!scopes.has(scopeId))await startCommunitySchedules(host.client,scopeId,identity.identityId,issuers.get(scopeId),lifetime.signal,
+      message=>terminalLog(message,{source:'morsbot.worker',level:'warn',communityId:scopeId}));
+    scopes.set(scopeId,installationPrekeyScope(scopeId,installation.installationId));
+    offerWindows.set(scopeId,commandOfferWindow());
+    if(!commandReaders.has(scopeId)){
+      const reader=watchCommands(scopeId,scopes.get(scopeId),lifetime.signal).catch(error=>{
+        if(!lifetime.signal.aborted){terminalLog('Command stream failed',{source:'morsbot.worker',level:'error',fields:{code:error.code??error.name,status:error.status,frames:String(error.stack??'').split('\n').slice(1,9).map(line=>line.trim().match(/^at (?:async )?([\w.$]+) \(/)?.[1]).filter(Boolean)}});stop();}
+      });
+      commandReaders.set(scopeId,reader);
+    }
+    process.send?.({type:'community', id:scopeId, name:community.name});
+    terminalLog('Connected to community',{source:'morsbot.worker',communityId:scopeId,fields:{event:'connected'}});
+    appearanceChanges.add(scopeId);
+    channelChanges.add(scopeId);
+    wake();
+  }
+  const {signal} = lifetime;
+  let admissionTimer, checkAdmissions=true;
+  let activationDelay=1000;
+  signal.addEventListener('abort',wake,{once:true});
+  const monitor = (async()=>{
+    try { for await (const hint of host.client.notification.scopeChanges({signal})) {
+      for(const id of hint??channelRoots.keys())if(channelRoots.has(id))dirtyChannels.add(id);
+      for(const scopeId of hint ?? displayReceipts.keys())if(displayReceipts.has(scopeId))displayChanges.add(scopeId);
+      for(const scope of scopes.keys())if(hint===null || hint.includes(scope))channelChanges.add(scope);
+      for (const scopeId of hint ?? []) {
+        if (!scopes.has(scopeId)) continue;
+        appearanceChanges.add(scopeId);
+      }
+      if(profileScope && (hint===null || hint.includes(profileScope))) profileDirty=true;
+      wake();
+    } }
+    finally { if (!signal.aborted) terminalLog('The local host change stream ended',{source:'morsbot.worker',level:'warn'}); stop();wake(); }
+  })();
+  monitor.catch(()=>{});
+  wake();
+  try {
+    while (!signal.aborted) {
+      await nextPass.promise;
+      nextPass = Promise.withResolvers();
+      if (signal.aborted) break;
+      for(const [id,offer] of consumedOffers){
+        consumedOffers.delete(id);
+        try { await replenishCommandPrekey(host.client,offer,offer.keyScope,signal); }
+        catch(error){
+          if(signal.aborted)break;
+          terminalLog('Could not prepare the next private command',{source:'morsbot.worker',level:'warn',fields:{code:error.code ?? error.name}});
+        }
+      }
+      if(checkAdmissions){
+        checkAdmissions=false;
+        for(const request of [...pending]){
+          try {
+            const state=await checkBotAdmission(host.client,request,identity.identityId,signal);
+            if(state==='pending')continue;
+            if(state==='active')restored.add(request.scopeId);
+            else process.send?.({type:'host-rejected',scopeId:request.scopeId});
+          }catch(error){
+            if(signal.aborted)break;
+            if(error.status===503)continue;
+            terminalLog('Community admission could not finish; retrying automatically',{source:'morsbot.worker',level:'warn',communityId:request.scopeId,fields:{code:error.code??error.name,status:error.status}});
+            continue;
+          }
+          pending.splice(pending.indexOf(request),1);
+        }
+        for(const scopeId of restored){
+          try {
+            await activate(scopeId);
+            restored.delete(scopeId);
+          } catch(error) {
+            if(signal.aborted)break;
+            terminalLog('Could not reconnect to community; retrying automatically',{source:'morsbot.worker',level:'warn',communityId:scopeId,fields:{code:error.code??error.name,status:error.status}});
+          }
+        }
+        if(restored.size || pending.length){
+          admissionTimer=setTimeout(()=>{checkAdmissions=true;wake();},pending.length?2000:activationDelay);
+        }
+        activationDelay=restored.size?Math.min(30000,activationDelay*2):1000;
+      }
+      for(const scopeId of [...displayChanges]){
+        displayChanges.delete(scopeId);
+        const pending=displayReceipts.get(scopeId);
+        if(!pending)continue;
+        if(Date.now()>=pending.expires){displayReceipts.delete(scopeId);continue;}
+        try{
+          const state=await host.client.bot.replyState({scopeId,operationId:pending.operationId},{signal});
+          if(state.dismissed){displayReceipts.delete(scopeId);continue;}
+          if(!state.displayed)continue;
+          const acknowledgedAt=Date.now();
+          terminalLog('Command displayed',{source:'sdk.command_display',...pending.attribution,communityId:pending.communityId,invocationId:scopeId,
+            fields:{event:'command_displayed',elapsedMs:state.clientReportedElapsedMilliseconds,acknowledgedAt}});
+          await withLogContext(pending.attribution,()=>pending.listener?.({id:pending.operationId,responseId:pending.operationId,
+            elapsedMs:state.clientReportedElapsedMilliseconds,acknowledgedAt}));
+          displayReceipts.delete(scopeId);
+        }catch(error){
+          if(signal.aborted)break;
+          if(error.status===403)displayReceipts.delete(scopeId);
+          terminalLog('Private display receipt unavailable',{source:'morsbot.worker',level:'warn',fields:{code:error.code??error.name}});
+        }
+      }
+      for(const root of [...channelChanges]){
+        channelChanges.delete(root);
+        try{
+          const channels=await prepareChannelKeys(host.client,root,issuers.get(root),signal);
+          if(channels){
+            for(const [id,parent] of channelRoots)if(parent===root && !channels.has(id)){channelRoots.delete(id);dirtyChannels.delete(id);}
+            for(const id of channels){if(!channelRoots.has(id))dirtyChannels.add(id);channelRoots.set(id,root);}
+          }
+        }
+        catch(error){if(!signal.aborted)terminalLog('Channel key delivery pending',{source:'morsbot.worker',level:'warn',communityId:root,fields:{code:error.code ?? error.name}});}
+        try{
+          const installation=await host.client.bot.inspect({scopeId:root,botIdentity:identity.identityId},{signal});
+          if(installation.active)await publishInitialCatalog(host.client,root,installation,commands,issuers.get(root));
+        }catch(error){if(!signal.aborted)terminalLog('Command offer refresh pending',{source:'morsbot.worker',communityId:root,level:'warn',fields:{code:error.code??error.name}});}
+        try{await consumeMemberChanges(host.client,root,identity.identityId,issuers.get(root),signal);pendingNotices.delete(root);}
+        catch(error){pendingNotices.add(root);if(!signal.aborted)terminalLog('Member notices pending',{source:'morsbot.worker',level:'warn',communityId:root,fields:{code:error.code??error.name}});}
+      }
+      for (const scopeId of [...appearanceChanges]) {
+        appearanceChanges.delete(scopeId);
+        try { await refreshAvatar(scopeId); }
+        catch(error) {
+          if (signal.aborted) break;
+          terminalLog('Community image unavailable',{source:'morsbot.worker',communityId:scopeId,level:'warn',fields:{code:error.code ?? error.name}});
+        }
+      }
+      if(profileDirty){
+        profileDirty=false;
+        let retry=false;
+        try {
+          const work=await host.client.history.refresh({scopeId:profileScope,produce:true},{signal});
+          retry=work.status==='pending_client_prekeys';
+        } catch(error) {
+          if(signal.aborted)break;
+          terminalLog('Bot profile key refresh failed',{source:'morsbot.worker',level:'warn',fields:{code:error.code??error.name,status:error.status}});
+          retry=error.status===503 || error.code==='transport';
+        }
+        if(retry && !profileRetry && profileAttempts<6){
+          // The join event can precede the reader's addressed offer.
+          profileRetry=setTimeout(()=>{profileRetry=undefined;profileDirty=true;wake();},250*2**profileAttempts++);
+        }else if(!retry){
+          clearTimeout(profileRetry);profileRetry=undefined;profileAttempts=0;
+        }
+      }
+      for(const accountId of [...renewPresence]){
+        renewPresence.delete(accountId);
+        try { await publishPresence(); }
+        catch(error) {
+          if(!signal.aborted) terminalLog('Account presence renewal failed',{source:'morsbot.worker',level:'warn',fields:{code:error.code ?? error.name}});
+          if(error.status===503 && !signal.aborted) presenceTimers.set(accountId,setTimeout(()=>{renewPresence.add(accountId);wake();},2000));
+          continue;
+        }
+        for(const scopeId of scopes.keys()){
+        const window=commandOfferWindow();
+        if(offerWindows.get(scopeId)!==window){
+          try{
+            const installation=await host.client.bot.inspect({scopeId,botIdentity:identity.identityId},{signal});
+            if(installation.active)await publishInitialCatalog(host.client,scopeId,installation,commands,issuers.get(scopeId));
+            offerWindows.set(scopeId,window);
+          }catch(error){
+            if(!signal.aborted)terminalLog('Command offer renewal pending',{source:'morsbot.worker',level:'warn',communityId:scopeId,fields:{code:error.code??error.name}});
+          }
+        }
+      }
+      }
+      for(const id of [...dirtyChannels]){
+        dirtyChannels.delete(id);
+        const root=channelRoots.get(id);
+        if(!root)continue;
+        try{
+          const received=await consumeChannelChanges(host.client,root,id,identity.identityId,issuers.get(root),signal);
+          if(received){
+            process.send?.({type:'metrics',events:received});
+            terminalLog(`Received ${received} channel message${received===1?'':'s'}`,
+              {source:'morsbot.worker',communityId:root,fields:{event:'channel_messages_received',channelId:id,count:received}});
+          }
+          if(pendingNotices.has(root)){
+            await consumeMemberChanges(host.client,root,identity.identityId,issuers.get(root),signal);
+            pendingNotices.delete(root);
+          }
+        }
+        catch(error){if(!signal.aborted && error.status!==403)terminalLog('Channel activity pending',{source:'morsbot.worker',level:'warn',communityId:root,fields:{code:error.code??error.name}});}
+      }
+
+    }
+  } finally {
+    stop();
+    await music.shutdown();
+    clearTimeout(admissionTimer);
+    for(const timer of presenceTimers.values()) clearTimeout(timer);
+    const shutdown=AbortSignal.timeout(3500);
+    for(const scopeId of presenceTimers.keys()){
+      if(shutdown.aborted)break;
+      try { await host.client.signals.publish({scopeId,kind:'presence',active:false},{signal:shutdown}); }
+      catch(error) { terminalLog('Presence will expire on the server',{source:'morsbot.worker',level:'warn',fields:{code:error.code ?? error.name}}); }
+    }
+    await Promise.all(commandReaders.values());
+    await monitor.catch(error=>{if(error.name!=='AbortError') throw error;});
+  }
+} catch (error) {
+  if (error.name !== 'AbortError') {
+    const frames=String(error.stack ?? '').split('\n').slice(1,9).map(line=>line.trim().match(/^at (?:async )?([\w.$]+) \(/)?.[1]).filter(Boolean);
+    terminalLog('Morsbot worker failed', {source:'morsbot.worker',level:'error',fields:{code:error.code ?? error.name,frames,
+      ...(error.accountStage?{accountStage:error.accountStage}:{}),...(Number.isInteger(error.status)?{status:error.status}:{})}});
+    process.exitCode = 1;
+  }
+} finally {
+  await host?.stop();
+  process.disconnect?.();
+}

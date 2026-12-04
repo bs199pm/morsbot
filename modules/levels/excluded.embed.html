@@ -1,0 +1,13 @@
+<div class="group">
+  @for (row of rows; track row.id) {
+    <div class="excluded-row"><span class="excluded-name">{{row.name}}</span><button class="remove" [attributes]="{'aria-label': 'Remove ' + row.name}" [action]="action" [actionArgs]="{step: 'exclude_remove', excluded_id: row.id}">Remove</button></div>
+  }
+  @if (!rows.length) {<span class="muted">No excluded channels.</span>}
+  @if (pages > 1) {
+    <div class="heading">
+      @if (page > 0) {<button class="remove" [action]="action" [actionArgs]="{step: 'exclude_page', page: page - 1}">Previous</button>}
+      <span class="muted">{{page + 1}} / {{pages}}</span>
+      @if (page + 1 < pages) {<button class="remove" [action]="action" [actionArgs]="{step: 'exclude_page', page: page + 1}">Next</button>}
+    </div>
+  }
+</div>

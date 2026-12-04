@@ -1,0 +1,9 @@
+<div class="card" [script]="script" [presentation]="presentation">
+  <h2>Music</h2>
+  <embed-toggle id="enabled" name="enabled" label="Enable music" [checked]="enabled" />
+  <div class="hidden"><input [field]="{name:'revision',label:'Settings version',kind:'text',max_length:64,value:revision}" /></div>
+  <channel-selector label="Default music player channel" [channelId]="channelId" [directoryVersion]="directoryVersion" [choice]="choice" [query]="query" [channelLabel]="channelLabel" />
+  <p>Use /music join to play the radio in this channel's voice call. Use /music leave to stop.</p>
+  <embed-button id="save" variant="primary" [action]="action" label="Save settings" />
+  <span id="notice">{{notice}}</span>
+</div>

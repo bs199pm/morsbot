@@ -1,0 +1,35 @@
+const pending = '.dots-card[data-stage="playing"]:has(#dots-board button[data-owner=""]:disabled)';
+// The rules provide the next turn per edge, including box-closing extra turns.
+const pendingTurn = (mark:string) => `.dots-card[data-stage="playing"]:has(#dots-board button[data-owner=""][data-next-turn="${mark}"]:disabled)`;
+export const boardPresentation = {
+  keyframes: {},
+  rules: [
+    {selector:'.player',styles:{'background-color':'#ffffff04','border-color':'#ffffff10'}},
+    {selector:'.player[data-active="true"][data-owner="X"]',styles:{'background-color':'#f7a7980d','border-color':'#f7a79880'}},
+    {selector:'.player[data-active="true"][data-owner="O"]',styles:{'background-color':'#c4b5fd0d','border-color':'#c4b5fd80'}},
+    {selector:'[data-owner="X"] .avatar',styles:{'color':'#f7a798','background-color':'#f7a79820'}},
+    {selector:'[data-owner="O"] .avatar',styles:{'color':'#ddd3ff','background-color':'#c4b5fd20'}},
+    {selector:'#dots-board .box[data-owner="X"]',styles:{'background-color':'#f7a79824','color':'#f7a798'}},
+    {selector:'#dots-board .box[data-owner="O"]',styles:{'background-color':'#c4b5fd24','color':'#ddd3ff'}},
+    {selector:'#dots-board button',styles:{'background-color':'transparent','color':'#ffffff24'}},
+    {selector:'#dots-board button:disabled',styles:{'opacity':'1','cursor':'default'}},
+    {selector:'#dots-board button[data-owner="X"]',styles:{'color':'#f7a798'}},
+    {selector:'#dots-board button[data-owner="O"]',styles:{'color':'#c4b5fd'}},
+    {selector:'#dots-board button::before',styles:{'content':'""','position':'absolute','background-color':'currentColor','border-radius':'999px','pointer-events':'none'}},
+    {selector:'#dots-board button[data-axis="h"]::before',styles:{'height':'4px','width':'100%','left':'0px','top':'calc(50% - 2px)'}},
+    {selector:'#dots-board button[data-axis="v"]::before',styles:{'width':'4px','height':'100%','top':'0px','left':'calc(50% - 2px)'}},
+    {selector:'#dots-board[data-turn="X"] button:hover:not(:disabled), #dots-board[data-turn="X"] button:focus-visible:not(:disabled)',styles:{'color':'#f7a79899'}},
+    {selector:'#dots-board[data-turn="O"] button:hover:not(:disabled), #dots-board[data-turn="O"] button:focus-visible:not(:disabled)',styles:{'color':'#c4b5fd99'}},
+    {selector:'.dots-card[data-stage="playing"] #dots-board[data-turn="X"] button[data-owner=""]:disabled',styles:{'color':'#f7a798'}},
+    {selector:'.dots-card[data-stage="playing"] #dots-board[data-turn="O"] button[data-owner=""]:disabled',styles:{'color':'#c4b5fd'}},
+    {selector:`${pending} #dots-board button`,styles:{'pointer-events':'none'}},
+    {selector:`${pending} .player`,styles:{'background-color':'#ffffff04','border-color':'#ffffff10'}},
+    {selector:`${pendingTurn('X')} .player[data-owner="X"]`,styles:{'background-color':'#f7a7980d','border-color':'#f7a79880'}},
+    {selector:`${pendingTurn('O')} .player[data-owner="O"]`,styles:{'background-color':'#c4b5fd0d','border-color':'#c4b5fd80'}},
+    {selector:'button:focus-visible',styles:{'outline':'none','box-shadow':'inset 0 0 0 2px #c4b5fd'}},
+    {selector:'#play-bot, #join-game',styles:{'background-color':'#9040ef','border-color':'transparent'}},
+    {selector:'#play-bot:hover, #join-game:hover',styles:{'background-color':'#a25bf2'}},
+    {selector:'#play-player',styles:{'background-color':'#ffffff08','border-color':'#ffffff24'}},
+    {selector:'#play-player:hover',styles:{'background-color':'#ffffff12'}},
+  ],
+};

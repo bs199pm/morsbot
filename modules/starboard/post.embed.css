@@ -1,0 +1,10 @@
+.star-post {padding:18px;display:grid;gap:12px;max-width:100%;background-color:#00000020;background-image:linear-gradient(135deg, #ffffff1f 0%, #ffffff05 60%, #ffffff0d 100%);backdrop-filter:blur(12px);box-shadow:inset 0 0 0 1px #ffffff26;color:#f6f3fc;border:1px solid #f1ca6266;border-radius:12px;font-family:"Segoe UI",sans-serif;font-size:14px;line-height:1.5;}
+.star-heading {display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:#f1ca62;font-size:12px;}
+.author {font-size:16px;overflow-wrap:anywhere;}
+.identity {display:flex;align-items:center;gap:10px;}
+.portrait {position:relative;display:flex;align-items:center;justify-content:center;flex-shrink:0;width:36px;height:36px;border-radius:50%;background-color:#bf9ef124;overflow:hidden;}
+.initials {font-size:14px;font-weight:600;color:#f6f3fc;}
+.avatar {position:absolute;inset:0px;width:100%;height:100%;object-fit:cover;border-radius:50%;color:transparent;font-size:0px;}
+.quote {border-left:3px solid #f1ca62;padding:8px 12px;background-color:#ffffff05;border-radius:0px 6px 6px 0px;}
+.body {white-space:pre-wrap;overflow-wrap:anywhere;}
+.source {color:#ada8b9;font-size:11px;overflow-wrap:anywhere;}

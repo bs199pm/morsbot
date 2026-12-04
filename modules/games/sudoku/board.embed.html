@@ -1,0 +1,19 @@
+<div class="card" [attributes]="{class:'sudoku-card'}" [presentation]="presentation">
+  <h2>Sudoku</h2>
+  <div class="player">
+    <img class="avatar" [attributes]="{'aria-label':player.name+' profile picture'}" [image]="{asset:{kind:'member_avatar',member_id:player.id},alt:player.name}" />
+    @if (player.id) {<member-name class="name" [memberId]="player.id" />} @else {<span class="name">{{player.name}}</span>}<span class="progress">{{progress}}</span>
+  </div>
+  <div id="sudoku-grid" class="board" [attributes]="{role:'group','aria-label':'Sudoku board'}">
+    @for (cell of cells; track cell.index) {
+      <button [id]="'cell-'+cell.index" [action]="action" [actionArgs]="{game:game,version:version,step:'move',cell:cell.index}" [attributes]="cell.attributes">{{cell.label}}</button>
+    }
+  </div>
+  <div class="keypad">
+    @for (key of keys; track key.value) {
+      <button class="key" [id]="'number-'+key.value" [aria-label]="key.label" [attributes]="selected < 0 || done?{disabled:'disabled'}:{}" [action]="action" [actionArgs]="{game:game,version:version,step:'number',value:key.value}">{{key.symbol}}</button>
+    }
+  </div>
+  <p class="hint" [attributes]="{role:'status','aria-live':'polite'}">{{hint}}</p>
+  <button class="restart" id="new-puzzle" [action]="action" [actionArgs]="{game:game,version:version,step:'new'}">New puzzle</button>
+</div>

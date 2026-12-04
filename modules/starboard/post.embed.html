@@ -1,0 +1,20 @@
+<div class="star-post">
+  <div class="star-heading"><strong>Starboard</strong><span>⭐ {{count}}</span></div>
+  <div class="identity">
+    <div class="portrait">
+      <span class="initials" [attributes]="{'aria-hidden': 'true'}">{{initials}}</span>
+      @if (memberId) {
+        <img class="avatar" [image]="{asset: {kind: 'member_avatar', member_id: memberId}, alt: 'Author profile picture'}" />
+      }
+    </div>
+    <member-name class="author" [memberId]="memberId" />
+  </div>
+  <div class="quote" [attributes]="{role: 'blockquote'}">
+    @if (contentWarning) {
+      <details><summary>Content warning: {{contentWarning}}</summary><formatted-message class="body" [text]="body" /></details>
+    } @else {
+      <formatted-message class="body" [text]="body" />
+    }
+  </div>
+  <span class="source">From #{{channel}}</span>
+</div>

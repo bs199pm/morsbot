@@ -1,0 +1,19 @@
+    <div id="role-control" class="role-control">
+      <span id="role-label" class="selector-label">{{ label }}</span>
+      <div class="draft"><input id="role" aria-label="Selected role" [field]="roleId ? {name: 'role', label: 'Selected role', kind: 'text', max_length: 64, value: roleId} : {name: 'role', label: 'Selected role', kind: 'text', max_length: 64}" /></div>
+      <div class="draft">
+        <input id="role-choice" [field]="{name: 'choice', label: 'Role choice', kind: 'text', max_length: 10, value: choice}" />
+        <input id="role-version" [field]="{name: 'directory_version', label: 'Role directory version', kind: 'text', max_length: 64, value: directoryVersion}" />
+        <input id="picker-open" [field]="{name: 'picker_open', label: 'Role picker open', kind: 'text', max_length: 5, value: 'false'}" />
+      </div>
+      <div id="role-menu">
+        <button id="role-trigger" class="field role" [attributes]="{'aria-label': label}">{{ roleLabel }}</button>
+        <div id="role-popup" class="role-popup">
+          <input id="role-query" class="field search" aria-label="Find a role" placeholder="Search all roles..." [field]="query ? {name: 'query', label: 'Find a role', kind: 'text', max_length: 128, value: query} : {name: 'query', label: 'Find a role', kind: 'text', max_length: 128}" />
+          <div id="role-list" class="role-list">
+            <div id="role-options"><role-options [options]="roleOptions" /></div>
+            <span id="role-results" class="muted" [attributes]="{'role': 'status', 'aria-live': 'polite'}">{{ resultText }}</span>
+          </div>
+        </div>
+      </div>
+    </div>

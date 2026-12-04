@@ -1,0 +1,8 @@
+.card { display: grid; grid-template-columns: minmax(0px, 1fr); gap: 6px; width: 400px; max-width: 100%; color: #f6f3fc; font-family: "Noto Sans", "Segoe UI", sans-serif; }
+h2 { margin: 0px; text-align: center; font-size: 18px; line-height: 24px; }
+.board { position: relative; max-width: 100%; justify-self: center; display: grid; gap: 3px; }
+.hint { margin: 0px; padding: 0px; text-align: center; font-size: 12px; line-height: 16px; }
+.entry { position: absolute; left: 0px; height: 36px; width: 100%; overflow: clip; }
+.submit { justify-self: center; padding: 4px 10px; font-size: 14px; line-height: 20px; color: #ffffff; border: 1px solid #ffffff40; border-radius: 6px; }
+.keyboard { display: grid; gap: 4px; }
+.key-row { display: flex; justify-content: center; gap: 2px; }

@@ -1,0 +1,26 @@
+<div class="card" [attributes]="{class:'wordle-card'}" [presentation]="presentation">
+  <h2>Wordle</h2>
+  <div class="board" [attributes]="{class:'wordle-board',role:'group','aria-label':'Wordle board'}">
+    @for (cell of cells; track cell.index) {
+      <span [id]="'letter-'+cell.index" [attributes]="{class:cell.active?'letter active':'letter '+cell.mark,role:'img','aria-label':cell.label}">{{cell.letter}}</span>
+    }
+    @if (!done) {
+      <div class="entry" [attributes]="{class:'entry'}">
+        <input [id]="inputId" [attributes]="{'aria-label':'Your guess',class:'guess'}" [field]="{name:'guess',label:'Your guess',kind:'text',max_length:length}" />
+      </div>
+    }
+  </div>
+  @if (hint) {<p class="hint" [attributes]="{class:'hint',role:'status','aria-live':'polite'}">{{hint}}</p>}
+  @if (!done) {
+    <button id="guess-submit" class="submit" [action]="action" [actionArgs]="{game:game,version:version,step:'move'}">Guess</button>
+  }
+  <div class="keyboard" [attributes]="{role:'group','aria-label':'Letter clues'}">
+    @for (row of keyboard; track $index) {
+      <div class="key-row">
+        @for (key of row; track key.letter) {
+          <span [attributes]="{class:'key '+key.mark,role:'img','aria-label':key.label}">{{key.letter}}</span>
+        }
+      </div>
+    }
+  </div>
+</div>

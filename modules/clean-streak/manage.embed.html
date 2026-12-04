@@ -1,0 +1,56 @@
+<div class="card" [presentation]="presentation">
+  <h2>Your clean streaks</h2>
+  <div class="hidden">
+    <input [field]="{name: 'owner', label: 'Streak owner', kind: 'text', max_length: 64, value: owner}" />
+    <input [field]="{name: 'revision', label: 'Your streaks version', kind: 'text', max_length: 64, value: revision}" />
+    <input [field]="{name: 'page', label: 'Streak page', kind: 'number', min: 0, max: 1, value: page}" />
+  </div>
+  @if (view === 'list') {
+    @if (!streaks.length) {<p>No streaks yet. Start with one thing you want to track.</p>}
+    @for (streak of streaks; track streak.id) {
+      <div class="streak">
+        <div class="streak-heading">
+          <strong class="name">{{streak.name}}</strong>
+          <div class="privacy-control"><span>Public</span><embed-toggle [id]="'privacy-' + streak.index" label="Public streak" [checked]="streak.public" [action]="action" [actionArgs]="{step: 'privacy', streak_id: streak.id, public: !streak.public}" /></div>
+        </div>
+        <strong class="duration">{{streak.duration}}</strong>
+        <span class="muted">Since {{streak.since}}</span>
+        <div class="actions">
+          <embed-button [id]="'reset-' + streak.index" [action]="action" [actionArgs]="{step: 'reset', streak_id: streak.id}" label="Restart" />
+          <embed-button [id]="'delete-' + streak.index" variant="danger" [action]="action" [actionArgs]="{step: 'delete', streak_id: streak.id}" label="Delete" />
+        </div>
+      </div>
+    }
+    @if (pages > 1) {
+      <div class="actions">
+        <embed-button id="previous" [action]="action" [actionArgs]="{step: 'previous'}" [disabled]="page === 0" label="Previous" />
+        <span class="muted">{{page + 1}} / {{pages}}</span>
+        <embed-button id="next" [action]="action" [actionArgs]="{step: 'next'}" [disabled]="page + 1 === pages" label="Next" />
+      </div>
+    }
+    <embed-button id="new" variant="primary" [action]="action" [actionArgs]="{step: 'new'}" [disabled]="total >= 20" label="New clean streak" />
+  }
+  @if (view === 'new') {
+    <span>What are you tracking?</span>
+    <input id="name" aria-label="Streak name" placeholder="e.g. No smoking" [field]="{name: 'name', label: 'Streak name', kind: 'text', max_length: 80, required: true}" />
+    <span>Start date (optional, UTC)</span>
+    <input id="start-date" aria-label="Start date" placeholder="YYYY-MM-DD" [field]="{name: 'start_date', label: 'Start date', kind: 'text', max_length: 10}" />
+    <p class="muted">Leave blank to start now. A past date starts at midnight UTC. Past milestones won't be announced.</p>
+    <div class="row"><span>Public streak</span><embed-toggle id="public" name="public" label="Public streak" [checked]="false" /></div>
+    <p class="muted">Private by default. Public streaks can share your name, streak name and duration in announcements.</p>
+    <div class="actions">
+      <embed-button id="create" variant="primary" [action]="action" [actionArgs]="{step: 'create'}" label="Create streak" />
+      <embed-button id="cancel" [action]="action" [actionArgs]="{step: 'list'}" label="Cancel" />
+    </div>
+  }
+  @if (view === 'reset' || view === 'delete') {
+    <h3>{{view === 'reset' ? 'Restart this streak?' : 'Delete this streak?'}}</h3>
+    <strong class="name">{{selectedName}}</strong>
+    <p>{{view === 'reset' ? 'This marks your current run as ended and starts a new run now. A public streak may have its loss announced.' : 'This removes the streak and cancels its pending announcements.'}}</p>
+    <div class="actions">
+      <embed-button id="confirm" variant="danger" [action]="action" [actionArgs]="{step: view === 'reset' ? 'confirm_reset' : 'confirm_delete', streak_id: selectedId}" [label]="view === 'reset' ? 'End run and restart' : 'Delete streak'" />
+      <embed-button id="cancel" [action]="action" [actionArgs]="{step: 'list'}" label="Cancel" />
+    </div>
+  }
+  <span id="notice" class="muted">{{notice}}</span>
+</div>

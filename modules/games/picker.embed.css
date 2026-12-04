@@ -1,0 +1,5 @@
+.card { width: 100%; max-width: 100%; color: #ffffff; font-family: "Noto Sans", "Segoe UI", sans-serif; }
+p { margin: 0px; }
+.muted { color: #ada8b9; font-size: 14px; line-height: 20px; }
+.games { display: grid; gap: 8px; max-height: 448px; overflow-y: auto; }
+.solo-start { position: absolute; inset: 0px; width: 100%; height: 100%; margin: 0px; padding: 0px; border: 0px; border-radius: 10px; font-size: 0px; cursor: pointer; }

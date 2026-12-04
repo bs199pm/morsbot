@@ -1,0 +1,37 @@
+<div class="card" data-width="full" [presentation]="presentation">
+  @if (games.length) {
+    <div class="games" [attributes]="{class: 'games'}">
+      @for (game of games; track game.id) {
+        <div class="tile" [attributes]="{class: 'game-tile'}">
+          <span [attributes]="{class:'game-title'}">{{ game.title }}</span>
+          <div [id]="game.id + '-art'" class="art" [attributes]="{class: 'game-art', 'aria-hidden': 'true'}">
+            <div class="board" [attributes]="{class: 'board'}">
+              @for (cell of game.artwork.cells; track $index) {
+                <span [attributes]="{class: cell.kind}">{{ cell.symbol }}</span>
+              }
+            </div>
+          </div>
+          <div [attributes]="{class:'game-footer'}">
+            @if (game.startOptions) {
+              <div [attributes]="{class:'modes'}">
+                @for (option of game.startOptions; track option.label) {
+                  <button [id]="game.id + '-' + option.label" [attributes]="{class:'mode-button'}" [aria-label]="option.description" [action]="game.action" [actionArgs]="option.args">{{option.label}}</button>
+                }
+              </div>
+            } @else if (!game.singlePlayerOnly) {
+            <div [attributes]="{class:'modes'}">
+              <button [id]="game.id + '-bot'" [attributes]="{class: 'mode-button'}" [aria-label]="game.title + ': 1p against Morsbot'" [action]="game.action" [actionArgs]="{step: 'select', mode: 'bot'}">1p</button>
+              <button [id]="game.id + '-human'" [attributes]="{class: 'mode-button'}" [aria-label]="game.title + ': 2p with another player'" [action]="game.action" [actionArgs]="{step: 'select', mode: 'human'}">2p</button>
+            </div>
+            }
+          </div>
+          @if (game.singlePlayerOnly && !game.startOptions) {
+            <button [id]="game.id + '-solo'" class="solo-start" [attributes]="{class:'solo-start'}" [aria-label]="'Play ' + game.title" [action]="game.action" [actionArgs]="{step:'select',mode:'solo'}">Play {{game.title}}</button>
+          }
+        </div>
+      }
+    </div>
+  } @else {
+    <p class="muted">No games are configured yet.</p>
+  }
+</div>

@@ -1,0 +1,39 @@
+<div class="board" [presentation]="presentation" [script]="script">
+  <div class="heading">
+    <div class="category"><embed-dropdown [config]="categoryDropdown" /></div>
+    <h2 class="title">Leaderboard</h2>
+    <div class="hidden"><input [field]="{name: 'selected_days', label: 'Selected comparison period', kind: 'number', min: 7, max: 30, value: days}" /></div>
+    <div id="periods" class="periods">
+      @for (period of periods; track period) {
+        <embed-button [id]="'period-' + period" size="small" [label]="period + 'd'" [ariaLabel]="days === period ? period + ' days (selected)' : period + ' days'" [variant]="days === period ? 'primary' : 'secondary'" [action]="action" [actionArgs]="{days: period, page: 1}" />
+      }
+      <embed-button id="refresh" size="small" label="Refresh" [action]="action" [actionArgs]="{days: days, page: page}" />
+    </div>
+  </div>
+  <div class="table">
+  <div class="head"><span class="rank" title="Rank and change: + up, - down, -- unchanged, NEW newly ranked">Rank / change</span><span class="member">Member</span><span class="value" [title]="category === 'levels' ? 'Ordered by total XP' : category === 'starboard' ? 'Unique messages successfully reposted, including removed reposts' : category === 'top_yappers' ? 'Total daily Top Yapper wins' : 'Current completed daily streak'">@if (category === 'levels') {Level} @else if (category === 'daily_streaks') {Streak} @else if (category === 'top_yappers') {Wins} @else {Reposts}</span></div>
+  <div class="table-body">
+  @for (index of slots; track index) {
+    <div [id]="'leaderboard-row-' + index" [class]="page === 1 && index === 0 ? 'row gold' : page === 1 && index === 1 ? 'row silver' : page === 1 && index === 2 ? 'row bronze' : 'row'">
+      <div class="rank"><strong class="rank-number">#{{page * 10 - 9 + index}}</strong>@if (index < rows.length) {<span [class]="'change ' + rows[index].tone">{{rows[index].change === '--' ? '—' : rows[index].change}}</span>} @else {<span class="change same">—</span>}</div>
+      <div class="avatar-slot">
+        @if (index < rows.length) {<img class="avatar" [image]="{asset: {kind: 'member_avatar', member_id: rows[index].id}, alt: 'Member profile picture'}" />}
+      </div>
+      @if (index < rows.length) {
+        <member-name class="member" [memberId]="rows[index].id" />
+        <span class="value">{{rows[index].value}}</span>
+      } @else {<span class="member same">—</span><span class="value same">—</span>}
+    </div>
+  }
+  </div>
+  </div>
+  @if (pages > 1) {
+  <div class="footer">
+    <embed-button id="previous" label="Previous" [disabled]="page === 1" [action]="action" [actionArgs]="{days: days, page: page - 1}" />
+    <span class="muted">Page {{page}} / {{pages}}</span>
+    <embed-button id="next" label="Next" [disabled]="page === pages" [action]="action" [actionArgs]="{days: days, page: page + 1}" />
+  </div>
+  }
+  @if (comparison) {<p class="note">{{comparison}}</p>}
+  @if (notice) {<p class="note">{{notice}}</p>}
+</div>

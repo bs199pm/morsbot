@@ -1,0 +1,17 @@
+<div class="card" [script]="script" [presentation]="presentation">
+  <div class="row"><h2>Clean Streaks</h2><div class="row"><span>Enable</span><embed-toggle id="enabled" name="enabled" label="Enable Clean Streaks" [checked]="enabled" /></div></div>
+  <div class="hidden"><input [field]="{name: 'revision', label: 'Settings version', kind: 'text', max_length: 64, value: revision}" /></div>
+  <channel-selector label="Announcement channel" [channelId]="channelId" [directoryVersion]="directoryVersion" [choice]="choice" [query]="query" [channelLabel]="channelLabel" />
+  <div class="row"><span>Announce lost streaks</span><embed-toggle id="losses" name="announce_losses" label="Announce lost streaks" [checked]="announceLosses" /></div>
+  <div class="row"><span>Announce milestones</span><embed-toggle id="milestones" name="announce_milestones" label="Announce milestones" [checked]="announceMilestones" /></div>
+  <div class="row">
+    <span>Milestone interval (days)</span>
+    <input id="interval" class="interval" aria-label="Milestone interval (days)" [field]="{name: 'milestone_days', label: 'Milestone interval (days)', kind: 'number', min: 1, max: 3650, required: true, value: milestoneDays}" />
+  </div>
+  <div class="actions">
+    <embed-button id="save" variant="primary" [action]="action" [actionArgs]="{step: 'save'}" label="Save settings" />
+    <embed-button id="preview-loss" [action]="action" [actionArgs]="{step: 'preview_loss'}" label="Preview lost streak" />
+    <embed-button id="preview-milestone" [action]="action" [actionArgs]="{step: 'preview_milestone'}" label="Preview milestone" />
+  </div>
+  <span id="notice" class="muted">{{notice}}</span>
+</div>

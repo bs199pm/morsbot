@@ -1,0 +1,21 @@
+<div class="dropdown-control">
+  @if (config.showLabel) {<span class="selector-label">{{config.label}}</span>}
+  <div class="draft">
+    <input [id]="config.id + '-value'" [field]="config.value ? {name: config.name, label: config.label, kind: 'text', max_length: 128, value: config.value} : {name: config.name, label: config.label, kind: 'text', max_length: 128}" />
+    <input [id]="config.id + '-open'" [field]="{name: config.key + '_open', label: 'Dropdown open', kind: 'text', max_length: 5, value: 'false'}" />
+  </div>
+  <button [id]="config.id + '-trigger'" class="field trigger" [attributes]="{'aria-label': config.label}">{{config.selectedLabel}}</button>
+  <div [id]="config.id + '-popup'" [class]="config.inFlow ? 'dropdown-popup flow-popup' : 'dropdown-popup'">
+    @if (config.searchable) {<input [id]="config.id + '-query'" class="field search" [attributes]="{'aria-label': 'Search ' + config.label, placeholder: 'Search options...'}" [field]="{name: config.key + '_query', label: 'Search ' + config.label, kind: 'text', max_length: 128}" />}
+    <div class="dropdown-list">
+      @for (row of config.rows; track $index) {
+        @if (config.action) {
+          <button [id]="config.id + '-option-' + $index" class="choice" [action]="config.action" [actionArgs]="config.actionArgs">{{row.label}}</button>
+        } @else {
+          <button [id]="config.id + '-option-' + $index" class="choice">{{row.label}}</button>
+        }
+      }
+      <span [id]="config.id + '-results'" class="muted" [attributes]="{role: 'status', 'aria-live': 'polite'}">{{config.resultText}}</span>
+    </div>
+  </div>
+</div>

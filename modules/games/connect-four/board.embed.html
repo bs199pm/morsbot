@@ -1,0 +1,44 @@
+<div class="card" [presentation]="presentation" [attributes]="{'data-replay': replay, class: 'connect-card', 'data-stage': stage}">
+  <h2>{{ title }}</h2>
+  @if (stage === 'setup') {
+    <p class="muted">Choose your opponent.</p>
+    <div class="choices">
+      <button id="play-bot" class="action" [events]="{click: action}" [actionArgs]="{game: game, version: version, step: 'bot'}">Play against Morsbot</button>
+      <button id="play-player" class="action" [events]="{click: action}" [actionArgs]="{game: game, version: version, step: 'human'}">Play against another player</button>
+    </div>
+  } @else if (stage === 'posted') {
+    <p class="muted">Lobby posted in this channel. Join and play on that card.</p>
+  } @else {
+    <div class="players">
+      @for (player of players; track player.mark) {
+        <div class="player" [attributes]="{class: 'player', 'data-active': player.active ? 'true' : 'false', 'data-mark': player.mark}">
+          @if (player.id) {
+            <img class="avatar" [attributes]="{class: 'avatar', 'aria-label': player.name + ' profile picture'}" [image]="{asset: {kind: 'member_avatar', member_id: player.id}, alt: player.name}" />
+          } @else {
+            <span class="avatar" [attributes]="{class: 'avatar', 'aria-hidden': 'true'}">{{ player.initials }}</span>
+          }
+          <div class="identity">
+            @if (player.id) {<member-name class="name" [memberId]="player.id" />} @else {<span class="name">{{player.name}}</span>}
+            <span class="player-note">{{ player.note }}</span>
+          </div>
+        </div>
+      }
+    </div>
+    @if (stage === 'lobby') {
+      <p class="muted">Waiting for another community member to join.</p>
+      <button id="join-game" class="action" [events]="{click: action}" [actionArgs]="{game: game, version: version, step: 'join'}">Join game</button>
+    } @else {
+      <div id="connect-board" class="connect-board" [attributes]="{role: 'group', 'aria-label': 'Connect 4 board'}">
+        @for (column of columns; track column.index) {
+          <div class="column" [attributes]="{class: 'column', 'data-playable': column.disabled ? 'false' : 'true'}">
+            @for (cell of column.cells; track cell.index) {
+              <div [id]="'disc-' + cell.index" class="disc" [attributes]="{class: 'disc', role: 'img', title: cell.label, 'aria-label': cell.label, 'data-mark': cell.mark, 'data-preview': cell.preview, 'data-winning': cell.winning ? 'true' : 'false'}"></div>
+            }
+            <button [id]="'column-' + column.index" class="drop" [action]="action" [actionArgs]="{game: game, version: version, step: 'move', column: column.index}" [attributes]="column.disabled ? {'aria-label': column.label, 'aria-description': column.description, disabled: 'disabled'} : {'aria-label': column.label, 'aria-description': column.description}">{{ column.label }}</button>
+          </div>
+        }
+      </div>
+      <p id="game-status" class="status" [attributes]="{role: 'status', 'aria-live': 'polite'}">{{ status }}</p>
+    }
+  }
+</div>

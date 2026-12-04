@@ -1,0 +1,19 @@
+    <div id="user-control" class="user-control">
+      <span id="user-label" class="selector-label">{{ label }}</span>
+      <div class="draft"><input id="user" aria-label="Selected user" [field]="userId ? {name: 'user', label: 'Selected user', kind: 'text', max_length: 64, value: userId} : {name: 'user', label: 'Selected user', kind: 'text', max_length: 64}" /></div>
+      <div class="draft">
+        <input id="user-choice" [field]="{name: 'choice', label: 'User choice', kind: 'text', max_length: 10, value: choice}" />
+        <input id="user-version" [field]="{name: 'directory_version', label: 'User directory version', kind: 'text', max_length: 64, value: directoryVersion}" />
+        <input id="picker-open" [field]="{name: 'picker_open', label: 'User picker open', kind: 'text', max_length: 5, value: 'false'}" />
+      </div>
+      <div id="user-menu">
+        <button id="user-trigger" class="field user" [attributes]="{'aria-label': label}">{{ userLabel }}</button>
+        <div id="user-popup" class="user-popup">
+          <input id="user-query" class="field search" aria-label="Find a user" placeholder="Search all users..." [field]="query ? {name: 'query', label: 'Find a user', kind: 'text', max_length: 128, value: query} : {name: 'query', label: 'Find a user', kind: 'text', max_length: 128}" />
+          <div id="user-list" class="user-list">
+            <div id="user-options"><user-options [options]="userOptions" /></div>
+            <span id="user-results" class="muted" [attributes]="{'role': 'status', 'aria-live': 'polite'}">{{ resultText }}</span>
+          </div>
+        </div>
+      </div>
+    </div>

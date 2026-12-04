@@ -1,0 +1,34 @@
+<div class="card" [presentation]="presentation" [script]="script">
+  <div class="heading"><h2>Trials</h2><div class="toggle"><span>Enable</span><embed-toggle id="enabled" name="enabled" label="Enable Trials" [checked]="enabled" /></div></div>
+  <div class="settings">
+    <channel-selector label="Complaint review channel" [channelId]="channelId" [directoryVersion]="directoryVersion" [choice]="choice" [query]="query" [channelLabel]="channelLabel" [channelOptions]="channelOptions" [anchorToTrigger]="true" />
+    <category-selector label="Active trial category" [categoryId]="categoryId" [directoryVersion]="categoryDirectoryVersion" [choice]="categoryChoice" [categoryLabel]="categoryLabel" [categoryOptions]="categoryOptions" />
+    <div class="heading"><span>Verdict round (minutes)</span><input aria-label="Verdict round minutes" [field]="{name: 'verdict_minutes', label: 'Verdict round minutes', kind: 'number', min: 1, max: 43200, value: verdictMinutes}" /></div>
+    <div class="heading"><span>Punishment round (minutes)</span><input aria-label="Punishment round minutes" [field]="{name: 'punishment_minutes', label: 'Punishment round minutes', kind: 'number', min: 1, max: 43200, value: punishmentMinutes}" /></div>
+    <embed-button id="save-trials" variant="primary" [action]="action" [actionArgs]="{step: 'save', revision: revision}" label="Save settings" />
+  </div>
+  <p id="notice" class="notice">{{notice}}</p>
+  <h3>Pending and active trials</h3>
+  @for (item of cases; track item.id) {
+    <div class="case">
+      <div class="heading"><strong>Trial #{{item.number}}</strong><span>{{item.label}}</span></div>
+      <member-name [memberId]="item.accused" />
+      <div class="actions">
+        @if (item.stage === 'review') {
+          <embed-button [id]="'approve-' + item.number" [action]="action" [actionArgs]="{step: 'approve', trial: item.id, stage: item.stage, page: page}" label="Approve" />
+          <embed-button [id]="'reject-' + item.number" [action]="action" [actionArgs]="{step: 'reject', trial: item.id, stage: item.stage, page: page}" label="Reject" />
+        } @else if (item.stage === 'verdict' || item.stage === 'punishment') {
+          <embed-button [id]="'advance-' + item.number" [action]="action" [actionArgs]="{step: 'advance', trial: item.id, stage: item.stage, page: page}" label="Finish round now" />
+        }
+        @if (item.stage === 'review' || item.stage === 'verdict' || item.stage === 'punishment') {
+          <embed-button [id]="'end-' + item.number" [action]="action" [actionArgs]="{step: 'end', trial: item.id, stage: item.stage, page: page}" label="End without punishment" />
+        }
+      </div>
+    </div>
+  } @empty {<p class="muted">No pending or active trials.</p>}
+  <div class="actions">
+    @if (hasPrevious) {<embed-button id="previous" [action]="action" [actionArgs]="{step: 'refresh', page: page - 1}" label="Previous" />}
+    <embed-button id="refresh" [action]="action" [actionArgs]="{step: 'refresh', page: page}" label="Refresh" />
+    @if (hasNext) {<embed-button id="next" [action]="action" [actionArgs]="{step: 'refresh', page: page + 1}" label="Next" />}
+  </div>
+</div>

@@ -1,0 +1,7 @@
+@if (action) {
+  <button [id]="id" [class]="size === 'small' ? 'button small ' + variant : 'button ' + variant" [attributes]="disabled ? {'data-control':'button','data-variant':variant,'data-loading':action && !disabled ? 'true' : 'false','aria-label':ariaLabel || label,disabled:'disabled'} : {'data-control':'button','data-variant':variant,'data-loading':action && !disabled ? 'true' : 'false','aria-label':ariaLabel || label}" [visibleWhen]="visibleWhen" [action]="action" [actionArgs]="actionArgs">{{label}}</button>
+} @else if (events) {
+  <button [id]="id" [class]="size === 'small' ? 'button small ' + variant : 'button ' + variant" [attributes]="disabled ? {'data-control':'button','data-variant':variant,'data-loading':action && !disabled ? 'true' : 'false','aria-label':ariaLabel || label,disabled:'disabled'} : {'data-control':'button','data-variant':variant,'data-loading':action && !disabled ? 'true' : 'false','aria-label':ariaLabel || label}" [visibleWhen]="visibleWhen" [events]="events" [actionArgs]="actionArgs">{{label}}</button>
+} @else {
+  <button [id]="id" [class]="size === 'small' ? 'button small ' + variant : 'button ' + variant" [attributes]="disabled ? {'data-control':'button','data-variant':variant,'data-loading':action && !disabled ? 'true' : 'false','aria-label':ariaLabel || label,disabled:'disabled'} : {'data-control':'button','data-variant':variant,'data-loading':action && !disabled ? 'true' : 'false','aria-label':ariaLabel || label}" [visibleWhen]="visibleWhen" [actionArgs]="actionArgs">{{label}}</button>
+}

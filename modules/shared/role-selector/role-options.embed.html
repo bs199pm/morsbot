@@ -1,0 +1,5 @@
+<div class="options">
+  @for (option of options; track $index) {
+    <button [id]="'choose-' + $index" class="choice" [attributes]="{class: 'choice'}">{{ option ? '@' + option : 'Role' }}</button>
+  }
+</div>

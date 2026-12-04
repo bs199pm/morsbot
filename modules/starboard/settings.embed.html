@@ -1,0 +1,28 @@
+<div class="card" [script]="script" [presentation]="presentation">
+  <div class="heading">
+    <h2>Starboard</h2>
+    <div class="toggle"><span>Enable</span><embed-toggle id="enabled" name="enabled" label="Enable starboard" [checked]="enabled" /></div>
+  </div>
+  <div class="hidden"><input [field]="{name: 'revision', label: 'Settings version', kind: 'text', max_length: 64, value: revision}" /></div>
+  <div class="settings-body">
+  <channel-selector label="Starboard channel" [channelId]="channelId" [directoryVersion]="directoryVersion" [choice]="choice" [query]="query" [channelLabel]="channelLabel" />
+  <div class="reaction-fields">
+    <div class="emoji-field"><span>Emojis that count</span><input id="emojis" aria-label="Emojis that count" placeholder="⭐ 🌟 :name:" [field]="{name: 'emojis', label: 'Emojis that count', kind: 'text', max_length: 2000, value: emojis}" /></div>
+    <div class="threshold-field"><span>Threshold</span><input id="threshold" aria-label="Reactions needed to repost" [field]="{name: 'threshold', label: 'Reactions needed to repost', kind: 'number', min: 1, max: 1000000, value: threshold}" /></div>
+  </div>
+  <span class="muted">Separate emojis with spaces or commas. Custom: :name: or ce_ ID.</span>
+  <div class="toggle">
+    <embed-toggle id="multiple" name="multiple" label="Count each matching emoji from the same user" [checked]="multiple" />
+    <div class="toggle-copy"><span>Count multiple emojis per user</span><span class="muted">Off: each user counts once.</span></div>
+  </div>
+  <div class="toggle">
+    <embed-toggle id="remove-below" name="remove_below" label="Remove reposts when reactions fall below the threshold" [checked]="removeBelow" />
+    <span>Remove reposts below the threshold</span>
+  </div>
+  <div class="heading">
+    <embed-button id="save" variant="primary" [action]="action" [actionArgs]="{step: 'save'}" label="Save settings" />
+    <embed-button id="preview" [action]="action" [actionArgs]="{step: 'preview'}" label="Preview repost" />
+  </div>
+  <span id="notice" class="muted">{{notice}}</span>
+  </div>
+</div>

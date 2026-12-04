@@ -1,0 +1,42 @@
+<div id="daily-streak-settings" class="card" [script]="script" [presentation]="presentation">
+  <div class="heading">
+    <h2>Daily Streaks</h2>
+    <div class="toggle"><span>Enable</span><embed-toggle id="enabled" name="enabled" label="Enable Daily Streaks" [checked]="enabled" /></div>
+  </div>
+  <div class="hidden"><input [field]="{name: 'revision', label: 'Settings version', kind: 'text', max_length: 64, value: revision}" /></div>
+  <div class="settings-body">
+    <channel-selector label="Streak loss announcements" [channelId]="channelId" [directoryVersion]="directoryVersion" [choice]="choice" [query]="query" [channelLabel]="channelLabel" />
+    <div class="heading">
+      <span>Record losses only</span>
+      <embed-toggle id="record-only" name="record_only" label="Record losses only" [checked]="recordOnly" />
+    </div>
+    <div id="loss-threshold-row">
+      <span>Announce losses above</span>
+      <div class="toggle">
+        <input id="loss-threshold" class="threshold" aria-label="Streak loss threshold (days)" [field]="{name: 'loss_threshold', label: 'Streak loss threshold (days)', kind: 'number', min: 0, max: 1000000, required: true, value: lossThreshold}" />
+        <span>days</span>
+      </div>
+    </div>
+    <div class="heading">
+      <embed-button id="save" variant="primary" [action]="action" [actionArgs]="{step: 'save'}" label="Save settings" />
+      <embed-button id="preview" [action]="action" [actionArgs]="{step: 'preview'}" label="Preview loss embed" />
+    </div>
+    <span id="notice" class="muted">{{notice}}</span>
+    <div class="paused-section">
+      <div class="heading">
+        <strong>Paused streaks</strong>
+        <span class="muted">@if (pausedMembers.length) {{{pausedMembers.length}}} @else {None}</span>
+      </div>
+      @if (pausedMembers.length) {
+        <div class="paused-list">
+          @for (member of pausedMembers; track member.id) {
+            <div class="paused-member">
+              <member-name class="paused-name" [memberId]="member.id" />
+              <span class="paused-days">{{member.streak}}</span>
+            </div>
+          }
+        </div>
+      }
+    </div>
+  </div>
+</div>

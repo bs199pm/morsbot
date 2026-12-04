@@ -1,0 +1,17 @@
+<div class="card">
+  <span class="eyebrow">DAILY COMMUNITY AWARD</span>
+  <div class="heading"><h2>Top Yapper</h2><span class="muted">{{date}}</span></div>
+  <div class="winner-row">
+    <div class="portrait">
+      <div class="avatar-fallback" [attributes]="{'aria-hidden': 'true'}"><svg viewBox="0 0 80 80" width="64" height="64" aria-label="Profile silhouette">
+        <circle cx="40" cy="30" r="13" fill="#d7bcff" />
+        <path d="M 15 70 C 15 43 65 43 65 70 Z" fill="#d7bcff" />
+      </svg></div>
+      @if (memberId) {<img class="avatar" [image]="{asset: {kind: 'member_avatar', member_id: memberId}, alt: 'Top Yapper profile picture'}" />}
+    </div>
+    <member-name class="winner" [memberId]="memberId" />
+  </div>
+  <p>Yapped their way to the top with <strong>{{messages}} messages</strong>!</p>
+  <div class="reward">+{{xp}} XP</div>
+  @if (preview) {<p class="muted">Preview only. No XP awarded.</p>}
+</div>

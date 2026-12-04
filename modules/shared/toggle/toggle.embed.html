@@ -1,0 +1,7 @@
+@if (action) {
+  <button [id]="id" class="toggle" [events]="{click: action}" [actionArgs]="actionArgs"
+    [attributes]="disabled ? {'data-control': 'toggle', role: 'switch', 'aria-checked': checked ? 'true' : 'false', 'aria-label': label, disabled: 'disabled'} : {'data-control': 'toggle', role: 'switch', 'aria-checked': checked ? 'true' : 'false', 'aria-label': label}">{{checked ? 'On' : 'Off'}}</button>
+} @else {
+  <input [id]="id" class="toggle" [attributes]="disabled ? {'data-control': 'toggle', 'aria-label': label, disabled: 'disabled'} : {'data-control': 'toggle', 'aria-label': label}"
+    [field]="{name: name, label: label, kind: 'checkbox', value: checked}" />
+}

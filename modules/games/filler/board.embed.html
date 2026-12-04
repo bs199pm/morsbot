@@ -1,0 +1,37 @@
+<div class="card" [presentation]="presentation" [attributes]="{'data-replay': replay, class: 'filler-card'}">
+  <h2>Filler</h2>
+  @if (stage === 'posted') {
+    <p>Lobby posted in this channel. Join and play on that card.</p>
+  } @else {
+    <div class="players">
+      @for (player of players; track player.side) {
+        <div class="player" [attributes]="{class: 'player', 'data-side': '' + player.side, 'data-active': player.active ? 'true' : 'false'}">
+          @if (player.id) {<img class="avatar" [attributes]="{'aria-label': player.name + ' profile picture'}" [image]="{asset: {kind: 'member_avatar', member_id: player.id}, alt: player.name}" />}
+          <div class="identity">@if (player.id) {<member-name class="name" [memberId]="player.id" />} @else {<span class="name">{{player.name}}</span>}<span class="note">{{ player.note }}</span></div>
+          <span class="score" [attributes]="{class: 'score', 'data-score': player.score, 'aria-label': player.score + ' tiles'}">{{ player.score }}</span>
+        </div>
+      }
+    </div>
+    @if (stage === 'lobby') {
+      <button id="join-game" class="action" [action]="action" [actionArgs]="{game: game, version: version, step: 'join'}">Join game</button>
+    } @else {
+      <div class="board" [attributes]="{role: 'group', 'aria-label': 'Filler board: player 1 starts bottom left; player 2 starts top right'}">
+        @for (cell of cells; track cell.index) {
+          <span [id]="'tile-' + cell.index" [attributes]="{class: 'tile ' + cell.recent, 'data-color': '' + cell.color, 'data-owner': cell.owner, 'data-capture': cell.capture, role: 'img', 'aria-label': cell.label}"></span>
+        }
+        @if (previous.length) {
+          <div id="filler-previous" [attributes]="{class:'previous', 'aria-hidden':'true'}">
+            @for (cell of previous; track $index) {<span [attributes]="{class:'tile', 'data-color':'' + cell.color, 'data-owner':cell.owner}"></span>}
+          </div>
+        }
+      </div>
+      <div class="palette" [attributes]="{role: 'group', 'aria-label': 'Choose a color'}">
+        @for (color of colors; track color.index) {
+          <button [id]="'color-' + color.index" [action]="action" [actionArgs]="{game: game, version: version, step: 'move', color: color.index}"
+            [attributes]="color.disabled ? {class: 'color', 'data-color': '' + color.index, 'aria-label': color.label, disabled: 'disabled'} : {class: 'color', 'data-color': '' + color.index, 'aria-label': color.label}">{{ color.name }}</button>
+        }
+      </div>
+      <p class="hint" [attributes]="{class: 'hint', role: 'status', 'aria-live': 'polite'}">@if (winnerId) {<member-name [memberId]="winnerId" />}{{ hint }}</p>
+    }
+  }
+</div>

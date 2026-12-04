@@ -1,0 +1,14 @@
+.card { position: relative; display: grid; grid-template-columns: minmax(0px, 1fr); gap: 10px; width: 400px; max-width: 100%; color: #f6f3fc; font-family: "Noto Sans", "Segoe UI", sans-serif; }
+h2 { margin: 0px; text-align: center; font-size: 18px; line-height: 24px; }
+p { margin: 0px; font-size: 12px; line-height: 18px; }
+.players { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.player { display: flex; align-items: center; gap: 8px; padding: 8px; border-width: 1px; border-style: solid; border-radius: 10px; }
+.avatar { width: 32px; height: 32px; flex-shrink: 0; border-radius: 999px; object-fit: cover; }
+.identity { display: grid; gap: 2px; min-width: 0px; }
+.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; line-height: 16px; }
+.note { color: #b8b4c1; font-size: 11px; line-height: 14px; }
+.board { display: grid; grid-template-columns: repeat(8, minmax(0px, 1fr)); gap: 2px; width: 288px; max-width: 100%; justify-self: center; }
+.hint { color: #c9c1d5; text-align: center; }
+.action { padding: 4px 8px; font-size: 11px; line-height: 18px; border: 1px solid #ffffff26; border-radius: 6px; color: #ffffff; }
+
+member-name { display: inline-block; max-width: 100%; vertical-align: middle; }

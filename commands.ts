@@ -1,0 +1,40 @@
+import type {CommandContext} from './modules/command-context.js';
+import {measureCommand} from './modules/command-metrics.js';
+import {commandEnabled, moduleEnabled} from './modules/global-controls.js';
+import {slashCommands} from '@pulchra/standard-library/commands';
+import {WelcomeLeaveModule} from './modules/welcome-leave.js';
+import {GamesModule} from './modules/games.js';
+import {CommunityBuilderModule} from './modules/community-builder.js';
+import {PollsModule} from './modules/polls.js';
+import {MorsReplyModule} from './modules/morsreply.js';
+import {MorsbotModule} from './modules/morsbot.js';
+import {StarboardModule} from './modules/starboard.js';
+import {RolesModule} from './modules/roles.js';
+import {DailyStreakModule} from './modules/daily-streak.js';
+import {CleanStreakModule} from './modules/clean-streak.js';
+import {LevelsModule} from './modules/levels.js';
+import {TrialsModule} from './modules/trials.js';
+import {LeaderboardModule} from './modules/leaderboard.js';
+import {StatsModule} from './modules/stats.js';
+import {MusicModule} from './modules/music.js';
+import {dataDirectory, configDirectory} from './modules/paths.js';
+
+// Compiled into dist/commands.js; settings stay in the project data directory.
+export const welcomeLeave = new WelcomeLeaveModule(new URL('modules/welcome-leave/', dataDirectory));
+export const games = new GamesModule(new URL('modules/games/', dataDirectory));
+export const communityBuilder = new CommunityBuilderModule(new URL('community-builder/setup.json', configDirectory), new URL('modules/community-builder/emojis/', dataDirectory));
+export const polls = new PollsModule(new URL('modules/polls/', dataDirectory));
+export const morsReply = new MorsReplyModule(new URL('modules/morsreply/', dataDirectory), new URL('morsreply/ai.json', configDirectory));
+export const starboard = new StarboardModule(new URL('modules/starboard/', dataDirectory));
+export const roles = new RolesModule(new URL('roles/reaction_roles.json', configDirectory), new URL('modules/roles/', dataDirectory));
+export const dailyStreak = new DailyStreakModule(new URL('modules/daily-streak/', dataDirectory));
+export const cleanStreak = new CleanStreakModule(new URL('modules/clean-streak/', dataDirectory));
+export const levels = new LevelsModule(new URL('modules/levels/', dataDirectory));
+export const stats = new StatsModule(new URL('modules/stats/', dataDirectory), {messageXp: client => moduleEnabled('levels') ? levels.messageXp(client) : Promise.resolve(0), awardTopYapper: (client, day, user, xp) => moduleEnabled('levels') ? levels.awardTopYapper(client, day, user, xp) : Promise.resolve(0)});
+export const music = new MusicModule(new URL('modules/music/', dataDirectory));
+export const trials = new TrialsModule(new URL('modules/trials/', dataDirectory));
+export const leaderboard = new LeaderboardModule(new URL('modules/leaderboard/', dataDirectory), {levels, daily_streaks: dailyStreak, starboard, top_yappers: stats});
+export const allCommands = [...slashCommands(welcomeLeave, {module:'welcome-leave'}), ...slashCommands(games, {module:'games'}), ...slashCommands(communityBuilder, {module:'community-builder'}), ...slashCommands(polls, {module:'polls'}), ...slashCommands(new MorsbotModule(), {module:'morsbot'}), ...slashCommands(morsReply, {module:'morsreply'}), ...slashCommands(starboard, {module:'starboard'}), ...slashCommands(roles, {module:'roles'}), ...slashCommands(dailyStreak, {module:'daily-streak'}), ...slashCommands(cleanStreak, {module:'clean-streak'}), ...slashCommands(levels, {module:'levels'}), ...slashCommands(trials, {module:'trials'}), ...slashCommands(leaderboard, {module:'leaderboard'}), ...slashCommands(stats, {module:'stats'}), ...slashCommands(music, {module:'music'})];
+
+export const activeCommands = () => allCommands.filter(c => commandEnabled(c.module!, c.name!)).map(c => ({...c, execute: (context: CommandContext) => commandEnabled(c.module!, c.name!) ? measureCommand(c.module!, c.name!, context, () => c.execute!(context)) : context.replyPrivate('This command is disabled by the bot operator.')}));
+export const commands = activeCommands();

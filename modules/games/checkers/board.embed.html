@@ -1,0 +1,26 @@
+<div class="card" [presentation]="presentation" [attributes]="{'data-replay': replay, class: 'strategy-card'}">
+  <h2>{{ title }}</h2>
+  @if (stage === 'posted') {
+    <p>Lobby posted in this channel. Join and play on that card.</p>
+  } @else {
+    <div class="players">
+      @for (player of players; track player.side) {
+        <div class="player" [attributes]="{class: 'player', 'data-side': player.side, 'data-active': player.active ? 'true' : 'false'}">
+          @if (player.id) {<img class="avatar" [attributes]="{'aria-label': player.name + ' profile picture'}" [image]="{asset: {kind: 'member_avatar', member_id: player.id}, alt: player.name}" />}
+          <div class="identity">@if (player.id) {<member-name class="name" [memberId]="player.id" />} @else {<span class="name">{{player.name}}</span>}<span class="note">{{ player.note }}</span></div>
+        </div>
+      }
+    </div>
+    @if (stage === 'lobby') {
+      <button id="join-game" class="action" [action]="action" [actionArgs]="{game: game, version: version, step: 'join'}">Join game</button>
+    } @else {
+      <div id="strategy-board" class="board" [attributes]="{role: 'group', 'aria-label': title + ' board'}">
+        @for (cell of cells; track cell.index) {
+          <button [id]="'square-' + cell.index" class="square" [action]="action" [actionArgs]="{game: game, version: version, step: 'move', cell: cell.index}"
+            [attributes]="cell.disabled ? {'aria-label': cell.label, 'data-piece': cell.piece, 'data-owner': cell.owner, 'data-dark': cell.dark ? 'true' : 'false', 'data-selected': cell.selected ? 'true' : 'false', 'data-target': cell.target ? 'true' : 'false', disabled: 'disabled'} : {'aria-label': cell.label, 'data-piece': cell.piece, 'data-owner': cell.owner, 'data-dark': cell.dark ? 'true' : 'false', 'data-selected': cell.selected ? 'true' : 'false', 'data-target': cell.target ? 'true' : 'false'}">{{ cell.label }}</button>
+        }
+      </div>
+      <p class="hint" [attributes]="{role: 'status', 'aria-live': 'polite'}">@if (winnerId) {<member-name [memberId]="winnerId" />}{{ hint }}</p>
+    }
+  }
+</div>

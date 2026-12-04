@@ -1,0 +1,6 @@
+{
+  "baseUrl": "http://127.0.0.1:8080/v1",
+  "model": "morsreply",
+  "systemPrompt": "You are Morsbot, a community chat bot. Keep replies brief and relevant to the conversation.",
+  "timeoutMs": 300000
+}

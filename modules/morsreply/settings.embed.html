@@ -1,0 +1,11 @@
+<div class="card" [presentation]="presentation">
+  <div class="heading">
+    <h2>Morsreply</h2>
+    <embed-toggle id="toggle" label="Enable Morsreply" [checked]="enabled" [action]="action" [actionArgs]="{step: 'toggle', enabled: !enabled}" />
+  </div>
+  <span>AI replies when someone mentions Morsbot or replies to its messages.</span>
+  <span class="muted">Replies are generated locally. The AI server must be running.</span>
+  <span class="muted">Model: {{model}}</span>
+  <div class="hidden"><input [field]="{name: 'revision', label: 'Settings version', kind: 'text', max_length: 64, value: revision}" /></div>
+  <span id="notice" class="muted">{{notice}}</span>
+</div>

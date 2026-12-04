@@ -1,0 +1,19 @@
+<div id="category-control" class="channel-control anchored-control">
+  <span id="category-label" class="selector-label">{{label}}</span>
+  <div class="draft">
+    <input id="category" aria-label="Selected category" [field]="categoryId ? {name: 'category', label: 'Selected category', kind: 'text', max_length: 64, value: categoryId} : {name: 'category', label: 'Selected category', kind: 'text', max_length: 64}" />
+    <input id="category-choice" [field]="{name: 'category_choice', label: 'Category choice', kind: 'text', max_length: 10, value: choice}" />
+    <input id="category-version" [field]="{name: 'category_directory_version', label: 'Category directory version', kind: 'text', max_length: 64, value: directoryVersion}" />
+    <input id="category-picker-open" [field]="{name: 'category_picker_open', label: 'Category picker open', kind: 'text', max_length: 5, value: 'false'}" />
+  </div>
+  <div id="category-menu">
+    <button id="category-trigger" class="field channel" [attributes]="{'aria-label': label}">{{categoryLabel}}</button>
+    <div id="category-popup" class="channel-popup anchored-popup">
+      <input id="category-query" class="field search" aria-label="Find a category" placeholder="Search all categories..." [field]="query ? {name: 'category_query', label: 'Find a category', kind: 'text', max_length: 128, value: query} : {name: 'category_query', label: 'Find a category', kind: 'text', max_length: 128}" />
+      <div id="category-list" class="channel-list">
+        <category-options [options]="categoryOptions" />
+        <span id="category-results" class="muted" [attributes]="{'role': 'status', 'aria-live': 'polite'}">{{resultText}}</span>
+      </div>
+    </div>
+  </div>
+</div>

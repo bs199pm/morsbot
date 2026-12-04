@@ -1,0 +1,47 @@
+<div class="card" [presentation]="presentation" [attributes]="{'data-replay': replay, class: 'dots-card', 'data-stage': stage}">
+  <h2>{{ title }}</h2>
+  @if (stage === 'setup') {
+    <p class="muted">Complete boxes to score. Each box earns another turn.</p>
+    <div class="choices">
+      <button id="play-bot" class="action" [events]="{click: action}" [actionArgs]="{game: game, version: version, step: 'bot'}">Play against Morsbot</button>
+      <button id="play-player" class="action" [events]="{click: action}" [actionArgs]="{game: game, version: version, step: 'human'}">Play against another player</button>
+    </div>
+  } @else if (stage === 'posted') {
+    <p class="muted">Lobby posted in this channel. Join and play on that card.</p>
+  } @else {
+    <div class="players">
+      @for (player of players; track player.mark) {
+        <div class="player" [attributes]="{class: 'player', 'data-active': player.active ? 'true' : 'false', 'data-owner': player.mark}">
+          @if (player.id) {
+            <img class="avatar" [attributes]="{class: 'avatar', 'aria-label': player.name + ' profile picture'}" [image]="{asset: {kind: 'member_avatar', member_id: player.id}, alt: player.name}" />
+          } @else {
+            <span class="avatar" [attributes]="{class: 'avatar', 'aria-hidden': 'true'}">{{ player.initials }}</span>
+          }
+          <div class="identity">
+            @if (player.id) {<member-name class="name" [memberId]="player.id" />} @else {<span class="name">{{player.name}}</span>}
+            <span class="player-note">{{ player.note }}</span>
+          </div>
+        </div>
+      }
+    </div>
+    @if (stage === 'lobby') {
+      <p class="muted">Waiting for another community member to join.</p>
+      <button id="join-game" class="action" [events]="{click: action}" [actionArgs]="{game: game, version: version, step: 'join'}">Join game</button>
+    } @else {
+      <div class="board-frame">
+      <div id="dots-board" class="board" [attributes]="{role: 'group', 'aria-label': 'Dots and Boxes board', 'data-turn': turn}">
+        @for (cell of cells; track cell.key) {
+          @if (cell.kind === 'dot') {
+            <span class="dot" [attributes]="{'aria-hidden': 'true'}"></span>
+          } @else if (cell.kind === 'edge') {
+            <button [id]="'edge-' + cell.edge" class="edge" [action]="action" [actionArgs]="{game: game, version: version, step: 'move', edge: cell.edge}" [attributes]="cell.disabled ? {'aria-label': cell.label, 'data-next-turn': cell.nextTurn, 'data-axis': cell.axis, 'data-owner': cell.owner, disabled: 'disabled'} : {'aria-label': cell.label, 'data-next-turn': cell.nextTurn, 'data-axis': cell.axis, 'data-owner': cell.owner}">{{ cell.label }}</button>
+          } @else {
+            <div class="box" [attributes]="{class: 'box', 'data-owner': cell.owner, role: 'img', 'aria-label': cell.label}">{{ cell.initials }}</div>
+          }
+        }
+      </div>
+      </div>
+      <p class="status" [attributes]="{role: 'status', 'aria-live': 'polite'}">{{ status }}</p>
+    }
+  }
+</div>

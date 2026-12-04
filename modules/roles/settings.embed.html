@@ -1,0 +1,54 @@
+<div class="card settings-card" [script]="script" [presentation]="group ? presentation : homePresentation">
+  <div id="settings-header" class="settings-header">
+    @if (group) {
+      <button id="back" [attributes]="{'data-control': 'button', 'data-variant': 'secondary', 'data-loading': 'true', 'data-icon-button': 'true', 'data-icon': 'back', 'aria-label': 'Back to groups', title: 'Back to groups'}" [action]="action" [actionArgs]="{step: 'overview'}">Back</button>
+    }
+    <h2 class="header-title">{{group ? 'Edit group' : 'Reaction roles'}}</h2>
+    @if (!group) {
+      <div class="enable-toggle"><span>Enable</span><embed-toggle id="toggle" label="Enable reaction roles" [checked]="enabled" [action]="action" [actionArgs]="{step: 'toggle', enabled: !enabled}" /></div>
+    }
+    @if (group) {
+      <button id="delete" [attributes]="{'data-control': 'button', 'data-variant': 'danger', 'data-loading': 'true', 'data-icon-button': 'true', 'data-icon': 'trash', 'aria-label': 'Delete group', title: 'Delete group'}" [action]="action" [actionArgs]="{step: 'delete', group_id: group}">Delete</button>
+    }
+  </div>
+  <div id="settings-scroll" class="settings-scroll">
+  <div class="hidden"><input [field]="{name: 'revision', label: 'Settings version', kind: 'text', max_length: 64, value: revision}" /></div>
+  @if (!group) {
+  <div id="group-row" class="row group-row">
+    <select id="group-choice" [field]="{name: 'group_choice', label: 'Group', options: groups, value: groups[0].value}"></select>
+    <embed-button id="open" [action]="action" [actionArgs]="{step: 'open'}" label="Open group" />
+    <embed-button id="new" [action]="action" [actionArgs]="{step: 'new'}" label="New group" />
+  </div>
+  }
+  @if (group) {
+    <div class="hidden"><input [field]="{name: 'row_count', label: 'Number of role buttons', kind: 'number', min: 0, max: 12, value: rows.length}" /></div>
+    <input id="title" [field]="{name: 'title', label: 'Group title', kind: 'text', max_length: 120, value: title || undefined}" />
+    <input id="description" [field]="{name: 'description', label: 'Group description', kind: 'text', max_length: 1000, value: description || undefined}" />
+    <select id="type" [field]="{name: 'type', label: 'Selection behavior', options: types, value: type}"></select>
+    <strong>Role buttons</strong>
+    @for (row of rows; track row.index) {
+      <div [attributes]="{'data-role-entry': 'true'}">
+        <div class="entry-heading">
+          <span>Role name</span>
+          <button [id]="'remove-' + row.index" [attributes]="{'data-control': 'button', 'data-variant': 'danger', 'data-loading': 'true', 'data-icon-button': 'true', 'data-icon': 'trash', 'aria-label': 'Remove role', title: 'Remove role'}" [action]="action" [actionArgs]="{step: 'remove_role', group_id: group, index: row.index}">Remove</button>
+        </div>
+        <input [id]="'role-' + row.index" aria-label="Role name" placeholder="Role name" [field]="{name: 'role_' + row.index, label: 'Role name', kind: 'text', max_length: 128, value: row.role || undefined}" />
+        <input [id]="'label-' + row.index" placeholder="Button description" [field]="{name: 'label_' + row.index, label: 'Button description', kind: 'text', max_length: 128, value: row.description || undefined}" />
+      </div>
+    }
+    <div class="row">
+      <embed-button id="add-role" [action]="action" [actionArgs]="{step: 'add_role', group_id: group}" label="Add role" />
+      <embed-button id="save" variant="primary" [action]="action" [actionArgs]="{step: 'save', group_id: group}" label="Save group" />
+      <embed-button id="preview" [action]="action" [actionArgs]="{step: 'preview', group_id: group}" label="Preview" />
+    </div>
+  }
+  @if (!group) {
+  <channel-selector label="Role picker channel" [channelId]="channelId" [directoryVersion]="directoryVersion" [choice]="choice" [query]="query" [channelLabel]="channelLabel" />
+  <div class="row">
+    <embed-button id="save-channel" [action]="action" [actionArgs]="{step: 'channel'}" label="Save channel" />
+    <embed-button id="publish" variant="primary" [action]="action" [actionArgs]="{step: 'publish'}" [disabled]="!canPublish" label="Publish all groups" />
+  </div>
+  }
+  <span id="notice" class="muted">{{notice}}</span>
+  </div>
+</div>

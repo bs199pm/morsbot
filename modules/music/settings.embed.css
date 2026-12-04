@@ -1,0 +1,2 @@
+.card { padding:20px; display:flex; flex-direction:column; gap:16px; background-color:#00000020;background-image:linear-gradient(135deg, #ffffff1f 0%, #ffffff05 60%, #ffffff0d 100%);backdrop-filter:blur(12px);box-shadow:inset 0 0 0 1px #ffffff26; color:#eee; border-radius:16px; }
+.hidden { display:none; }

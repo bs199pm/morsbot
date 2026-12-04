@@ -1,0 +1,22 @@
+<div class="card" [attributes]="{class:'merge-card'}" [presentation]="presentation">
+  <h2>2048</h2>
+  <div class="player">
+    <img class="avatar" [attributes]="{'aria-label':player.name+' profile picture'}" [image]="{asset:{kind:'member_avatar',member_id:player.id},alt:player.name}" />
+    @if (player.id) {<member-name class="name" [memberId]="player.id" />} @else {<span class="name">{{player.name}}</span>}<span id="score" [attributes]="{class:'score'}">Score {{score}}</span>
+  </div>
+  <div id="merge-grid" class="board" [attributes]="{role:'group','aria-label':'2048 board'}">
+    @for (cell of cells; track cell.index) {
+      <span [id]="'tile-'+cell.index" [attributes]="{class:'tile','data-value':cell.value,role:'img','aria-label':cell.label}">{{cell.value}}</span>
+    }
+  </div>
+  <div class="controls">
+    @for (control of controls; track control.direction) {
+      <button class="direction" [id]="'slide-'+control.direction" [aria-label]="control.label" [attributes]="control.disabled?{disabled:'disabled'}:{}" [action]="action" [actionArgs]="{game:game,version:version,step:'move',direction:control.direction}">{{control.symbol}}</button>
+    }
+  </div>
+  <p class="hint" [attributes]="{class:'hint',role:'status','aria-live':'polite'}">{{hint}}</p>
+  <div class="controls">
+    @if (won) {<button class="restart" id="continue" [action]="action" [actionArgs]="{game:game,version:version,step:'continue'}">Keep playing</button>}
+    <button class="restart" id="new-game" [action]="action" [actionArgs]="{game:game,version:version,step:'new'}">New game</button>
+  </div>
+</div>

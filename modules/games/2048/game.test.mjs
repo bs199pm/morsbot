@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {fixture,id} from '../../../test/helpers/game-fixture.mjs';
+import {initialBoard,slide,move,over} from '../../../.build/modules/games/2048/rules.js';
+import {writeFile} from 'node:fs/promises';
+test('2048 merges each tile once, scores merges, and spawns only after a valid move',()=>{
+  const b={cells:[2,2,2,2,...Array(12).fill(0)],score:0};
+  const left=slide(b,'left');assert.deepEqual(left.cells.slice(0,4),[4,4,0,0]);assert.equal(left.score,8);
+  assert.deepEqual(slide({...b,cells:[2,2,4,0,...Array(12).fill(0)]},'left').cells.slice(0,4),[4,4,0,0]);
+  assert.equal(slide({...b,cells:[2,0,0,0,...Array(12).fill(0)]},'left'),null);
+  const moved=move(b,'left');assert.equal(moved.cells.filter(Boolean).length,3);assert.equal(b.score,0);
+  assert.equal(initialBoard().cells.filter(Boolean).length,2);
+  assert.equal(over({cells:[2,4,2,4,4,2,4,2,2,4,2,4,4,2,4,2],score:0}),true);
+  const column={cells:[2,0,0,0,2,0,0,0,4,0,0,0,0,0,0,0],score:0};
+  assert.deepEqual(slide(column,'up').cells.filter((_,i)=>i%4===0),[4,4,0,0]);
+  assert.deepEqual(slide(column,'down').cells.filter((_,i)=>i%4===0),[0,0,4,4]);
+  assert.deepEqual(slide(b,'right').cells.slice(0,4),[0,0,4,4]);
+});
+test('2048 reaches the goal, keeps playing, handles losses, and safely restarts after failed delivery',async t=>{
+  const f=await fixture(t,'twenty_forty_eight',{step:'select',mode:'solo'});
+  const s=await f.state();s.board={cells:[1024,1024,...Array(14).fill(0)],score:100};
+  await writeFile(new URL(`${id(1)}/${f.game}.json`,f.directory),JSON.stringify(s));
+  await f.interact(f.context({game:f.game,version:s.version,step:'move',direction:'left'},id(4),id(9)));
+  assert.deepEqual(await f.state(),s);
+  await f.click('move',id(4),{direction:'left'});const won=await f.state();assert.equal(won.stage,'won');assert.equal(won.board.score,2148);
+  await f.click('move',id(4),{direction:'down'});assert.deepEqual(await f.state(),won);
+  await f.click('continue');assert.equal((await f.state()).stage,'playing');assert.equal((await f.state()).continued,true);
+  const endgame=await f.state();endgame.board={cells:[2,2,8,16,8,16,32,64,16,32,64,128,32,64,128,256],score:2148};
+  await writeFile(new URL(`${id(1)}/${f.game}.json`,f.directory),JSON.stringify(endgame));
+  await f.click('move',id(4),{direction:'left'});const lost=await f.state();assert.equal(lost.stage,'finished');assert.equal(over(lost.board),true);
+  const c=f.context({game:f.game,version:lost.version,step:'new'});c.update=async()=>{throw new Error('Disconnected');};
+  await assert.rejects(f.interact(c),/Disconnected/);const fresh=await f.state();assert.equal(fresh.stage,'playing');assert.equal(fresh.board.score,0);
+  f.restart();c.update=async()=>{};await f.interact(c);assert.deepEqual(await f.state(),fresh);
+  const rejected=await fixture(t,'twenty_forty_eight',{step:'select',mode:'human'});await assert.rejects(rejected.state(),{code:'ENOENT'});assert.equal(rejected.posts.length,0);
+});
+test('2048 runs privately and retries cannot add a second tile',async t=>{
+  const f=await fixture(t,'twenty_forty_eight',{step:'select',mode:'solo'});const s=await f.state();
+  const direction=['up','left','down','right'].find(d=>slide(s.board,d));
+  const played=await f.click('move',id(4),{direction});const next=await f.state();
+  assert.equal(next.version,s.version+1);assert.equal(f.posts.length,0);
+  f.restart();await f.interact(played);assert.deepEqual(await f.state(),next);
+  await f.click('move',id(5),{direction:'up'});assert.deepEqual(await f.state(),next);
+});

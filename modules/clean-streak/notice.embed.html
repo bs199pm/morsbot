@@ -1,0 +1,9 @@
+<div class="card announcement">
+  <div class="identity">
+    <img class="avatar" [image]="{asset: {kind: 'member_avatar', member_id: memberId}, alt: 'Member profile picture'}" />
+    <member-name class="name" [memberId]="memberId" />
+  </div>
+  <span class="eyebrow">{{loss ? 'STREAK RESTARTED' : 'New Milestone'}}</span>
+  <h2 class="name">{{name}}</h2>
+  <strong class="announcement-duration">{{duration}}</strong>
+</div>

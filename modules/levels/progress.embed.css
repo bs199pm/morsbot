@@ -1,0 +1,19 @@
+﻿.level-card {width:480px;max-width:100%;overflow:hidden;border-radius:14px;background-color:#00000020;background-image:linear-gradient(135deg, #ffffff1f 0%, #ffffff05 60%, #ffffff0d 100%);backdrop-filter:blur(12px);box-shadow:inset 0 0 0 1px #ffffff26;color:#f7f2ff;font-family:"Segoe UI",sans-serif;font-size:14px;line-height:1.4;}
+.content {display:grid;gap:22px;padding:24px;}
+.eyebrow {color:#bca5db;font-size:10px;font-weight:600;letter-spacing:2px;}
+.hero {display:flex;align-items:center;min-width:0px;}
+.portrait {position:relative;flex-shrink:0;overflow:hidden;border-radius:50%;background-color:#37264f;}
+.avatar-fallback {position:absolute;inset:0px;display:flex;align-items:center;justify-content:center;opacity:0.75;}
+.avatar {position:absolute;inset:0px;width:100%;height:100%;object-fit:cover;border-radius:50%;color:transparent;font-size:0px;}
+.identity {display:grid;gap:4px;min-width:0px;}
+.member {display:block;max-width:100%;font-size:14px;font-weight:600;overflow-wrap:anywhere;}
+.level-title {margin:0px;line-height:1.1;font-weight:700;letter-spacing:-1px;color:#f7f2ff;}
+.total {font-size:12px;color:#a99db9;overflow-wrap:anywhere;}
+.progress {display:grid;gap:9px;}
+.progress-heading {display:flex;align-items:center;justify-content:space-between;gap:12px;}
+.progress-label {font-size:11px;color:#a99db9;overflow-wrap:anywhere;}
+.percentage {font-size:11px;color:#a99db9;flex-shrink:0;}
+.track {height:5px;border-radius:4px;overflow:hidden;background-color:#342940;}
+.fill {height:100%;border-radius:4px;background-color:#b891ee;}
+.completion {margin:0px;color:#bca5db;font-size:12px;}
+.paused {margin:0px;font-size:12px;color:#a99db9;}

@@ -1,0 +1,25 @@
+<div class="card" [script]="script" [presentation]="presentation">
+  <div class="heading"><h2>Levels</h2><div class="toggle"><span>Enable</span><embed-toggle id="enabled" name="enabled" label="Enable Levels" [checked]="enabled" /></div></div>
+  <div class="hidden"><input [field]="{name: 'revision', label: 'Settings version', kind: 'text', max_length: 64, value: revision}" /></div>
+  <div id="curve-row" class="row curve-row">
+    <div class="curve-label"><span>Levels per XP doubling</span><button id="curve-info" class="info-icon" [attributes]="{'aria-label': 'Saved XP curve', 'aria-describedby': 'curve-tooltip'}">i</button></div>
+    <input class="number" aria-label="Levels per XP doubling" [field]="{name: 'doubling', label: 'Levels per XP doubling', kind: 'number', min: 1, max: 50, required: true, value: doubling}" />
+    <div id="curve-tooltip" class="curve-tooltip" [attributes]="{role: 'tooltip'}">Saved curve, total XP: {{curve}}</div>
+  </div>
+  <div class="row"><span>XP per message</span><input class="number" aria-label="XP per message" [field]="{name: 'message_xp', label: 'XP per message', kind: 'number', min: 0, max: 1000000, required: true, value: messageXp}" /></div>
+  <div class="row"><span>XP per reaction sent</span><input class="number" aria-label="XP per reaction sent" [field]="{name: 'reaction_xp', label: 'XP per reaction sent', kind: 'number', min: 0, max: 1000000, required: true, value: reactionXp}" /></div>
+  <div class="row"><span>XP per VC minute</span><input class="number" aria-label="XP per VC minute" [field]="{name: 'voice_xp', label: 'XP per VC minute', kind: 'number', min: 0, max: 1000000, required: true, value: voiceXp}" /></div>
+  <div class="group">
+    <strong>Excluded channels</strong>
+    <div class="hidden"><input id="excluded-draft" [field]="{name: 'excluded', label: 'Excluded channel IDs', kind: 'text', max_length: 8000, value: excluded}" /></div>
+    <div id="excluded-list"><levels-excluded [rows]="excludedRows" [pages]="excludedPages" [page]="excludedPage" /></div>
+    <div class="exclude-controls">
+      <div class="exclude-picker"><channel-selector [inFlow]="true" prefix="exclude_" label="Exclude a channel" searchLabel="Find a channel to exclude" [directoryVersion]="excludeVersion" [choice]="excludeChoice" [channelLabel]="excludeLabel" [query]="excludeQuery" [channelOptions]="channelOptions" /></div>
+      <embed-button id="exclude-add" [action]="action" [actionArgs]="{step: 'exclude_add'}" label="Add" ariaLabel="Add excluded channel" />
+    </div>
+  </div>
+  <channel-selector [inFlow]="true" label="Level-up announcements" [channelId]="channelId" [directoryVersion]="directoryVersion" [choice]="choice" [query]="query" [channelLabel]="channelLabel" [channelOptions]="channelOptions" />
+  <div class="heading"><embed-button id="save" variant="primary" [action]="action" [actionArgs]="{step: 'save'}" label="Save settings" /><embed-button id="preview" [action]="action" [actionArgs]="{step: 'preview'}" label="Preview level-up embed" /></div>
+  <span id="notice" class="muted">{{notice}}</span>
+</div>
+

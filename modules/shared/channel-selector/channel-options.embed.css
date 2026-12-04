@@ -1,0 +1,2 @@
+.options { display: grid; gap: 4px; }
+.choice { width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid transparent; border-radius: 8px; text-align: left; font-size: 14px; color: #f6f3fc; overflow-wrap: anywhere; cursor: pointer; }

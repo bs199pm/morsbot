@@ -1,0 +1,72 @@
+<div class="card" [attributes]="{'data-replay': replay, class:'naval-card'}" [presentation]="presentation">
+  <h2>Battleship</h2>
+  @if (stage === 'entry') {
+    <p>Your fleet is private. Open your board to place ships or check your fleet.</p>
+    <button class="control" id="open-board" [action]="action" [actionArgs]="{game:game,step:'open'}">Open private board</button>
+  } @else {
+    <div class="players">
+      @for (player of players; track player.side) {
+        <div class="player" [attributes]="{class:'player','data-side':player.side,'data-active':player.active?'true':'false'}">
+          @if (player.id) {<img class="avatar" [attributes]="{'aria-label':player.name+' profile picture'}" [image]="{asset:{kind:'member_avatar',member_id:player.id},alt:player.name}" />}
+          <div class="identity">@if (player.id) {<member-name class="name" [memberId]="player.id" />} @else {<span class="name">{{player.name}}</span>}<span class="note">{{player.note}}</span></div>
+        </div>
+      }
+    </div>
+    @if (stage === 'lobby' || stage === 'setup' && !privateBoard) {
+      <p>Place your ships privately. When both fleets are ready, refresh this card to start.</p>
+      <div class="controls">
+        <button class="control" id="join-game" command="games">Join game / Place ships</button>
+        <button class="control" id="refresh" [action]="action" [actionArgs]="{game:game,step:'refresh'}">Refresh / Start battle</button>
+      </div>
+    } @else {
+      @if (!setup) {<p class="heading">@if (own) {Your fleet} @else {<member-name [memberId]="attackerId" /> targets <member-name [memberId]="targetId" />’s waters}</p>}
+      @if (setup) {
+        <div class="controls">
+          <button class="control" id="rotate" [action]="action" [actionArgs]="{game:game,version:version,phase:phase,step:'rotate'}">{{vertical?'Vertical ↓':'Horizontal →'}}</button>
+          <button class="control" id="remove" [attributes]="canRemove?{}:{disabled:'disabled'}" [action]="action" [actionArgs]="{game:game,version:version,phase:phase,step:'remove'}">Remove ship</button>
+          <button class="control" id="ready" [attributes]="canReady?{}:{disabled:'disabled'}" [action]="action" [actionArgs]="{game:game,version:version,phase:phase,step:'ready'}">Ready</button>
+        </div>
+      }
+      <div [attributes]="{class:setup?'placement':'play-board'}">
+      @if (setup) {
+        <div [attributes]="{class:'fleet',role:'group','aria-label':'Your fleet — choose a ship'}">
+          @for (ship of ships; track ship.index) {
+            <button [id]="'fleet-'+ship.index" [action]="action" [actionArgs]="{game:game,version:version,phase:phase,step:'ship',ship:ship.index}"
+              [attributes]="{class:'ship-choice','data-length':ship.length,'data-placed':ship.placed?'true':'false','aria-pressed':ship.selected?'true':'false','aria-label':ship.label}">{{ship.name}}{{ship.placed?' · Placed':''}}</button>
+          }
+        </div>
+      }
+      <div id="ocean" class="board" [attributes]="{class:'ocean',role:'group','aria-label':heading}">
+        @for (column of columns; track $index) {<span [attributes]="{class:'coordinate','aria-hidden':'true'}">{{column}}</span>}
+        @for (cell of cells; track cell.index) {
+          @if (cell.index % 10 === 0) {<span [attributes]="{class:'coordinate','aria-hidden':'true'}">{{cell.row}}</span>}
+          <button [id]="'shot-'+cell.index" [action]="action" [actionArgs]="{game:game,version:version,phase:phase,step:'move',cell:cell.index}"
+            [attributes]="cell.attributes">{{cell.label}}</button>
+        }
+        @if (replayCells.length) {
+          <div id="naval-replay" [attributes]="{class:'shot-replay',role:'img','aria-label':replayCaption}">
+            <span [attributes]="{class:'replay-caption'}"><member-name [memberId]="replayMemberId" />{{replayText}}</span>
+            @for (cell of replayCells; track cell.index) {
+              <span [id]="'replay-shot-'+cell.index" [attributes]="{class:'replay-cell','data-result':cell.state}"></span>
+            }
+          </div>
+        }
+      </div>
+      </div>
+      <p class="hint" [attributes]="{class:'hint',role:'status','aria-live':'polite'}">
+        @if (notice) { {{notice}} } @else {
+          @if (winnerId) {<member-name [memberId]="winnerId" />}
+          {{hint}}
+          @for (shot of recentShots; track $index) {@if ($index) { · }<member-name [memberId]="shot.memberId" />{{shot.text}}}
+        }
+      </p>
+      @if (!setup) {
+        <div class="controls">
+          <button class="control" id="refresh" [action]="action" [actionArgs]="{game:game,step:'refresh'}">Refresh</button>
+          @if (bot) {<button class="control" id="view" [action]="action" [actionArgs]="{game:game,step:own?'target':'fleet'}">{{own?'Target opponent':'My fleet'}}</button>}
+          @if (!privateBoard && !bot) {<button class="control" command="games">My private fleet</button>}
+        </div>
+      }
+    }
+  }
+</div>

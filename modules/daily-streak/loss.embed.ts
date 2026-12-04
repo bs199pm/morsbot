@@ -1,0 +1,7 @@
+import {EmbedComponent} from '@pulchra/standard-library/embeds';
+
+@EmbedComponent({baseUrl: import.meta.url, templateUrl: './loss.embed.html', styleUrl: './loss.embed.css'})
+export class DailyStreakLossEmbed {
+  memberId = '';
+  days = 7;
+}

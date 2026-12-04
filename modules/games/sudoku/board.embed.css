@@ -1,0 +1,13 @@
+.card { display: grid; grid-template-columns: minmax(0px, 1fr); gap: 6px; width: 400px; max-width: 100%; color: #f6f3fc; font-family: "Noto Sans", "Segoe UI", sans-serif; }
+h2 { margin: 0px; text-align: center; font-size: 18px; line-height: 24px; }
+.player { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 1px solid #ffffff18; border-radius: 10px; }
+.avatar { width: 28px; height: 28px; border-radius: 999px; flex-shrink: 0; }
+.name { min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; }
+.progress { margin-left: auto; flex-shrink: 0; color: #c4b5fd; font-size: 11px; line-height: 16px; }
+.board { width: 264px; max-width: 100%; justify-self: center; display: grid; grid-template-columns: repeat(9, minmax(0px, 1fr)); gap: 1px; }
+.keypad { width: 264px; max-width: 100%; justify-self: center; display: grid; grid-template-columns: repeat(10, minmax(0px, 1fr)); gap: 2px; }
+.key { padding: 2px; margin: 0px; min-height: 28px; font-size: 13px; line-height: 18px; color: #ffffff; border: 1px solid #ffffff30; border-radius: 5px; }
+.hint { margin: 0px; text-align: center; font-size: 12px; line-height: 16px; color: #c9c1d5; }
+.restart { justify-self: center; padding: 3px 10px; font-size: 12px; line-height: 18px; color: #ffffff; border: 1px solid #ffffff30; border-radius: 6px; }
+
+member-name { display: inline-block; max-width: 100%; vertical-align: middle; }

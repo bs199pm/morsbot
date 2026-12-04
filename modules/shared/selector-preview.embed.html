@@ -1,0 +1,10 @@
+<div class="selector-card" [script]="script" [presentation]="presentation">
+  <div class="selector-body">
+  @if (kind === 'role') {
+    <role-selector [roleId]="selectedId" [directoryVersion]="directoryVersion" [choice]="choice" [roleLabel]="roleLabel" />
+  } @else {
+    <user-selector [userId]="selectedId" [directoryVersion]="directoryVersion" [choice]="choice" [userLabel]="userLabel" />
+  }
+  <p>Search and select an entry to preview the shared component.</p>
+  </div>
+</div>

@@ -1,0 +1,28 @@
+﻿<div class="level-card" [presentation]="presentation">
+  <div class="content">
+    <span class="eyebrow">@if (announcement) {LEVEL UP} @else {LEVEL PROGRESS}</span>
+    <div id="level-hero" class="hero">
+      <div id="level-portrait" class="portrait">
+        <div class="avatar-fallback" [attributes]="{'aria-hidden': 'true'}"><svg viewBox="0 0 80 80" width="80" height="80" aria-label="Profile silhouette">
+          <circle cx="40" cy="30" r="13" fill="#d7bcff" />
+          <path d="M 15 70 C 15 43 65 43 65 70 Z" fill="#d7bcff" />
+        </svg></div>
+        @if (memberId) {<img class="avatar" [image]="{asset: {kind: 'member_avatar', member_id: memberId}, alt: 'Member profile picture'}" />}
+      </div>
+      <div class="identity">
+        <member-name class="member" [memberId]="memberId" />
+        <h2 id="level-title" class="level-title">Level {{level}}</h2>
+        <span class="total">{{total}} total XP</span>
+      </div>
+    </div>
+    @if (maximum) {
+      <p class="completion">Maximum level reached</p>
+    } @else {
+      <div class="progress">
+        <div class="track" [attributes]="{role: 'progressbar', 'aria-label': 'Progress to next level', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '' + percent}"><div class="fill" id="xp-fill"></div></div>
+        <div class="progress-heading"><span class="progress-label">{{remaining}} XP to the next level</span><span class="percentage">{{percent}}%</span></div>
+      </div>
+    }
+    @if (!enabled && !announcement) {<p class="paused">XP earning is currently disabled.</p>}
+  </div>
+</div>

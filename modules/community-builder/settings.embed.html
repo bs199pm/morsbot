@@ -1,0 +1,34 @@
+<div class="card" [attributes]="{class: 'community-card'}" [presentation]="presentation">
+  <div class="header">
+    <h2>{{reset ? 'Reset community' : 'Community builder'}}</h2>
+    @if (!reset) {
+      <div class="footer">@if (valid) {<embed-button id="sync-all" variant="primary" [action]="action" [actionArgs]="{section: 'all'}" label="Sync all" />}<embed-button id="review-reset" variant="danger" [action]="action" [actionArgs]="{section: 'review-reset'}" label="Reset community…" /></div>
+    }
+  </div>
+  <div class="body" [attributes]="{class: 'community-scroll'}">
+  <p id="community-status" class="status" [attributes]="{'aria-live': 'polite'}">{{notice}}</p>
+  @if (reset) {
+    <p class="warning">Delete {{reset.channels.length}} channels and {{reset.categories.length}} categories visible to this bot. Deleted channel history will be unavailable. This cannot be undone here.</p>
+    <p class="muted">Keep #{{reset.keeper}}, rename it general, and move it to Uncategorized. Its history and access overrides remain. Roles, emojis and soundbites are kept.</p>
+    <details><summary>Review deletion list</summary><p class="muted">Channels: {{reset.channelNames}}</p><p class="muted">Categories: {{reset.categoryNames}}</p></details>
+    <input id="reset-confirmation" [field]="{name: 'confirmation', label: 'Type RESET to confirm', kind: 'text', max_length: 5}" />
+    <div class="footer"><embed-button id="cancel-reset" [action]="action" [actionArgs]="{section: 'cancel-reset'}" label="Cancel" /><embed-button id="confirm-reset" variant="danger" [action]="action" [actionArgs]="{section: 'confirm-reset', token: reset.token}" label="Delete and reset" /></div>
+  } @else {
+    @if (valid) {
+      @for (row of rows; track row.section) {
+        <div class="row" [attributes]="{class: 'community-row'}">
+          <div class="row-heading"><h3>{{row.title}} · {{row.metric.total}}</h3><embed-button [id]="'sync-' + row.section" [ariaLabel]="'Sync ' + row.section" [action]="action" [actionArgs]="{section: row.section}" label="Sync" /></div>
+          <div class="idle" [attributes]="{class: 'community-idle'}">
+          <div class="metric"><span class="muted">{{row.metric.error ? 'Needs attention' : row.metric.total ? row.section === 'emojis' || row.section === 'soundbites' ? row.metric.matched + '/' + row.metric.total + ' names matched' : 'Matching settings, including partial items' : 'No baseline items'}}</span><strong>{{row.metric.percent === null ? '—' : row.metric.percent + '% synced'}}</strong></div>
+          <div class="track" [attributes]="row.metric.percent === null ? {'aria-label': row.title + ': not measured'} : {role: 'progressbar', 'aria-label': row.title + ' baseline match', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '' + row.metric.percent}"><div class="fill" [id]="'match-' + row.section"></div></div>
+          </div>
+          @if (row.metric.blocked) {<span class="warning">{{row.metric.blocked}} items could not be synced or verified</span>}
+          @if (row.metric.error) {<span class="warning">{{row.metric.error}}</span>}
+          @if (row.note) {<span class="warning">{{row.note}}</span>}
+        </div>
+      }
+    }
+  }
+
+  </div>
+</div>

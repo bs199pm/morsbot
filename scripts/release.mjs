@@ -1,0 +1,172 @@
+import {readFile, writeFile, stat, readdir} from 'node:fs/promises';
+import {spawnSync} from 'node:child_process';
+import path from 'node:path';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+import {setTimeout as delay} from 'node:timers/promises';
+import {createHash} from 'node:crypto';
+import {createReadStream} from 'node:fs';
+async function hashFile(file) {
+  const hash=createHash('sha256');
+  for await(const chunk of createReadStream(file)) hash.update(chunk);
+  return hash.digest('hex');
+}
+import {distDirectory,latestLocalRelease} from './dist-directory.mjs';
+import {cleanDist} from './clean-dist.mjs';
+import {acquireReleaseLock} from './release-lock.mjs';
+
+export const repository = 'matthewMelang/morsbot';
+const root = fileURLToPath(new URL('../', import.meta.url));
+const versionPattern = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const compare = (a, b) => {
+  const left = a.replace(/^v/, '').split('.').map(Number), right = b.replace(/^v/, '').split('.').map(Number);
+  return left[0]-right[0] || left[1]-right[1] || left[2]-right[2];
+};
+export function nextVersion(versions) {
+  const latest = versions.filter(v => versionPattern.test(v)).sort(compare).at(-1);
+  if (!latest) throw new Error('Missing version baseline.');
+  const parts = latest.replace(/^v/, '').split('.').map(Number);
+  if (!parts.every(Number.isSafeInteger) || !Number.isSafeInteger(parts[2]+1)) throw new Error('Invalid version.');
+  return `${parts[0]}.${parts[1]}.${parts[2]+1}`;
+}
+// A local/offline or interrupted build has already used its version even when
+// acceptance has not produced release.json. Never reuse or regress past it.
+export async function nextBuildVersion(projectRoot, versions) {
+  const candidates=[...versions];
+  for(const folder of ['dist','.package-work']) {
+    let entries;
+    try {entries=await readdir(path.join(projectRoot,folder),{withFileTypes:true});}
+    catch(error){if(error.code==='ENOENT')continue;throw error;}
+    candidates.push(...entries.filter(entry=>entry.isDirectory()).map(entry=>entry.name.replace(/^output-/,'')));
+  }
+  return nextVersion(candidates);
+}
+export function expiredReleases(rows, tag) {
+  if (!Array.isArray(rows) || rows.some(r => !Number.isSafeInteger(r?.id) || r.id < 1 || typeof r.tag_name !== 'string'
+    || typeof r.draft !== 'boolean' || typeof r.prerelease !== 'boolean')) throw new Error('Invalid release inventory.');
+  const stable = rows.filter(r => !r.draft && !r.prerelease && r.tag_name.startsWith('v') && versionPattern.test(r.tag_name))
+    .sort((a,b) => compare(b.tag_name, a.tag_name));
+  if (!stable.slice(0,5).some(r => r.tag_name === tag)) throw new Error('New release missing; retention stopped.');
+  return stable.slice(5);
+}
+function run(command, args, {capture = false, env = {}} = {}) {
+  const result = spawnSync(command, args, {cwd:root, windowsHide:true, encoding:'utf8',
+    stdio:capture ? ['ignore','pipe','inherit'] : 'inherit', env:{...process.env,...env}, maxBuffer:16*1024*1024});
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(`${command} ${args[0]} failed; release stopped.`);
+  return result.stdout?.trim();
+}
+const git = (...args) => run('git', args, {capture:true});
+const gh = (...args) => run('gh', args, {capture:true});
+const inventory = endpoint => {
+  const pages = JSON.parse(gh('api', `repos/${repository}/${endpoint}?per_page=100`, '--paginate', '--slurp'));
+  if (!Array.isArray(pages) || !pages.every(Array.isArray)) throw new Error('Invalid GitHub inventory.');
+  return pages.flat();
+};
+export async function describeAssets(directory, names) {
+  const assets = [];
+  for (const name of names) {
+    if (path.basename(name) !== name || name.includes('\\') || name.includes(':')) throw new Error('Invalid asset path.');
+    const file = path.join(directory, name), info = await stat(file);
+    if (!info.isFile() || info.size === 0 || info.size >= 2**31) throw new Error(`Invalid or oversized GitHub asset: ${name}`);
+    assets.push({name, bytes:info.size, sha256:await hashFile(file)});
+  }
+  return assets;
+}
+export async function publishBuild(directory, manifest, github = {gh, inventory, pause:delay}) {
+  if (manifest.repository !== repository || !versionPattern.test(manifest.version) || manifest.version.startsWith('v')
+    || !/^[a-f0-9]{40}$/.test(manifest.sourceRevision)) throw new Error('Invalid release manifest.');
+  const names = manifest.assets.map(a => a.name);
+  const installer = `Morsbot-${manifest.version}-Windows-x64-Setup.exe`;
+  if(names.length !== 1 || names[0] !== installer) throw new Error('Expected one standalone installer.');
+  const assets = await describeAssets(directory, names);
+  if (JSON.stringify(assets) !== JSON.stringify(manifest.assets)) throw new Error('Release assets changed.');
+  const metadata = await describeAssets(directory, ['release.json']);
+  const sums = [...assets,...metadata].map(a => `${a.sha256}  ${a.name}\n`).join('');
+  if (await readFile(path.join(directory,'SHA256SUMS'),'utf8') !== sums) throw new Error('Release checksums changed.');
+  assets.push(...metadata, ...await describeAssets(directory,['SHA256SUMS']));
+  const tag = `v${manifest.version}`;
+  async function settled(read, ready) {
+    for (let attempt=0; attempt<6; attempt++) {
+      const value = read();
+      if (ready(value)) return value;
+      if (attempt<5) await (github.pause ?? delay)(1000);
+    }
+    throw new Error('GitHub release verification failed; retry npm run publish. Older releases preserved.');
+  }
+  let release = github.inventory('releases').find(r => r.tag_name === tag);
+  if (github.inventory('tags').some(t => t.name === tag)
+    && JSON.parse(github.gh('api',`repos/${repository}/commits/${tag}`)).sha !== manifest.sourceRevision)
+    throw new Error('Existing tag differs from source.');
+  if (!release) github.gh('release','create',tag,'--repo',repository,'--target',manifest.sourceRevision,'--draft',
+    '--title',`Morsbot ${tag}`,'--notes','Windows x64 installer (unsigned). Download Setup and ALL Morsbot-AI .7z volumes into the same folder, then run Setup. Keep the volume filenames unchanged. SHA256SUMS contains checksums.');
+  release = await settled(() => github.inventory('releases').find(r => r.tag_name === tag), Boolean);
+  if (release.target_commitish !== manifest.sourceRevision) throw new Error('Release target differs from source.');
+  const remote = github.inventory(`releases/${release.id}/assets`), missing = [];
+  if (remote.some(a => !assets.some(local => local.name === a.name))) throw new Error('Unexpected remote assets.');
+  for (const asset of assets) {
+    const existing = remote.find(a => a.name === asset.name);
+    if (existing && existing.digest !== `sha256:${asset.sha256}`) throw new Error(`Uploaded asset differs: ${asset.name}`);
+    if (!existing) missing.push(path.join(directory,asset.name));
+  }
+  if (missing.length) {
+    if (!release.draft) throw new Error('Published release is incomplete.');
+    github.gh('release','upload',tag,...missing,'--repo',repository);
+  }
+  await settled(() => github.inventory(`releases/${release.id}/assets`), rows => rows.length === assets.length
+    && assets.every(a => rows.some(r => r.name === a.name && r.digest === `sha256:${a.sha256}`)));
+  if (release.draft) github.gh('release','edit',tag,'--repo',repository,'--draft=false','--latest');
+  const rows = await settled(() => github.inventory('releases'), rows => rows.some(r => r.tag_name === tag && !r.draft));
+  const commit = JSON.parse(github.gh('api',`repos/${repository}/commits/${tag}`));
+  if (commit.sha !== manifest.sourceRevision) throw new Error('Published tag differs from source; retention stopped.');
+  for (const old of expiredReleases(rows,tag)) github.gh('release','delete',old.tag_name,'--repo',repository,'--yes','--cleanup-tag');
+  console.log(`Published https://github.com/${repository}/releases/tag/${tag}`);
+}
+async function main() {
+  const args = process.argv.slice(2);
+  if (args.length > 1 || (args.length && !['--publish-only', '--package-only'].includes(args[0]))) throw new Error('Use npm run release [-- --package-only] or npm run publish.');
+  const packageOnly = args[0] === '--package-only';
+  if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('Releases require Windows x64.');
+  const releaseLock = await acquireReleaseLock(root);
+  try {
+    if (git('status','--porcelain')) throw new Error('Commit and push Morsbot changes before releasing.');
+    if (![ `https://github.com/${repository}.git`, `https://github.com/${repository}`, `git@github.com:${repository}.git` ].includes(git('remote','get-url','origin'))) throw new Error('Unexpected origin.');
+    const revision = git('rev-parse','HEAD');
+    if (JSON.parse(gh('api',`repos/${repository}/commits/${revision}`)).sha !== revision) throw new Error('Push source before releasing.');
+    const previous = await latestLocalRelease(root);
+    let directory = previous?.directory, manifest = previous?.manifest;
+    if (args[0] !== '--publish-only') {
+      const pkg = JSON.parse(await readFile(path.join(root,'package.json'),'utf8'));
+      const version = await nextBuildVersion(root,[pkg.version, ...git('tag','--list','v*').split(/\r?\n/), ...(previous ? [previous.manifest.version] : []),
+        ...inventory('releases').map(r => r.tag_name), ...inventory('tags').map(t => t.name)]);
+      directory = distDirectory(root,version);
+      const manifestPath = path.join(directory,'release.json');
+      const npm = process.env.npm_execpath;
+      if (!npm) throw new Error('Use npm run release.');
+      const task = name => run(process.execPath,[npm,'run',name],{env:{MORSBOT_PACKAGE_VERSION:version,MORSBOT_DEFER_CLEANUP:'1',
+        MORSBOT_TEST_EXE:path.join(directory,'win-unpacked','Morsbot.exe')}});
+      task('test:release');
+      task('test:desktop-profile');
+      task('test:desktop-builder');
+      task('test:desktop-roles');
+      task('package:desktop');
+      task('test:central');
+      task('test:commands-live');
+      task('test:desktop-model');
+      task('test:desktop-installer');
+      // The central invite and module fixtures above exercise removal, live controls and profile changes.
+      if (git('rev-parse','HEAD') !== revision || git('status','--porcelain')) throw new Error('Source changed during packaging.');
+      const assets = await describeAssets(directory,[`Morsbot-${version}-Windows-x64-Setup.exe`]);
+      manifest = {repository,version,sourceRevision:revision,assets};
+      await writeFile(manifestPath,JSON.stringify(manifest,null,2)+'\n');
+      const sums = [...assets,...await describeAssets(directory,['release.json'])];
+      await writeFile(path.join(directory,'SHA256SUMS'),sums.map(a => `${a.sha256}  ${a.name}\n`).join(''));
+      await cleanDist(root,version,{preserveRelease:true});
+    }
+    if (!manifest || manifest.sourceRevision !== revision) throw new Error('No verified build for current source. Run npm run release.');
+    if (packageOnly) console.log(`Verified Morsbot build saved in ${directory}. Publish later with npm run publish.`);
+    else await publishBuild(directory,manifest);
+  } finally {await releaseLock();}
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main().catch(error => {console.error(error.message); process.exitCode=1;});
+}

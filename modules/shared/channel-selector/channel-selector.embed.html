@@ -1,0 +1,19 @@
+    <div [id]="prefix + 'channel-control'" [class]="anchorToTrigger ? 'channel-control anchored-control' : 'channel-control'">
+      <span [id]="prefix + 'channel-label'" class="selector-label">{{ label }}</span>
+      <div class="draft"><input [id]="prefix + 'channel'" aria-label="Selected channel" [field]="channelId ? {name: prefix + 'channel', label: 'Selected channel', kind: 'text', max_length: 64, value: channelId} : {name: prefix + 'channel', label: 'Selected channel', kind: 'text', max_length: 64}" /></div>
+      <div class="draft">
+        <input [id]="prefix + 'channel-choice'" [field]="{name: prefix + 'choice', label: 'Channel choice', kind: 'text', max_length: 10, value: choice}" />
+        <input [id]="prefix + 'channel-version'" [field]="{name: prefix + 'directory_version', label: 'Channel directory version', kind: 'text', max_length: 64, value: directoryVersion}" />
+        <input [id]="prefix + 'picker-open'" [field]="{name: prefix + 'picker_open', label: 'Channel picker open', kind: 'text', max_length: 5, value: 'false'}" />
+      </div>
+      <div [id]="prefix + 'channel-menu'">
+        <button [id]="prefix + 'channel-trigger'" class="field channel" [attributes]="{'aria-label': label, 'data-control': 'channel-select', 'aria-controls': prefix + 'channel-popup'}">{{ channelLabel }}</button>
+        <div [id]="prefix + 'channel-popup'" [attributes]="{'data-control': 'channel-select-popup'}" [class]="inFlow ? 'channel-popup flow-popup' : anchorToTrigger ? 'channel-popup anchored-popup' : 'channel-popup'">
+          <input [id]="prefix + 'channel-query'" class="field search" [attributes]="{'data-control': 'channel-select-search', 'aria-label': searchLabel, placeholder: 'Search all channels...'}" [field]="query ? {name: prefix + 'query', label: searchLabel, kind: 'text', max_length: 128, value: query} : {name: prefix + 'query', label: searchLabel, kind: 'text', max_length: 128}" />
+          <div [id]="prefix + 'channel-list'" class="channel-list">
+            <div [id]="prefix + 'channel-options'"><channel-options [prefix]="prefix" [options]="channelOptions" /></div>
+            <span [id]="prefix + 'channel-results'" class="muted" [attributes]="{'role': 'status', 'aria-live': 'polite'}">{{ resultText }}</span>
+          </div>
+        </div>
+      </div>
+    </div>

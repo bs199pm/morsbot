@@ -1,0 +1,61 @@
+<div class="card" [presentation]="presentation" [script]="stage === 'setup' ? setupScript : undefined">
+  @if (stage === 'setup') {
+    <div class="heading">
+      <h2>Create a poll</h2>
+      <span id="option-count" class="muted option-count">{{rows.length}} of 10 options</span>
+    </div>
+    <input id="question" aria-label="Poll question" [field]="question ? {name:'question', label:'Poll question', kind:'text', max_length:200, value:question} : {name:'question', label:'Poll question', kind:'text', max_length:200}" placeholder="What would you like to ask?" />
+    <input id="items" class="local-items" aria-label="Poll options" [field]="{name:'items', label:'Poll options', kind:'text', max_length:4096, value:items}" />
+    <div class="options setup-options">
+      @for (index of setupRows; track index) {
+        <div [id]="'option-' + index" [class]="index < rows.length ? 'option' : 'option empty-option'"><span [id]="'label-' + index" class="grow">{{index < rows.length ? rows[index].label : ''}}</span><embed-button [id]="'remove-' + index" [ariaLabel]="'Remove option ' + setupLabels[index]" label="Remove" /></div>
+      }
+    </div>
+    <div class="add-row">
+      <input id="item" aria-label="New option" class="grow" [field]="item ? {name:'item', label:'New option', kind:'text', max_length:100, value:item} : {name:'item', label:'New option', kind:'text', max_length:100}" placeholder="Add an option" />
+      <embed-button id="add" label="Add" />
+    </div>
+    <div class="duration">
+      <span class="duration-label">Duration</span>
+      <input id="duration" aria-label="Duration" class="duration-number" [field]="{name:'duration', label:'Duration', kind:'number', min:1, max:43200, value:duration}" />
+      <select id="unit" aria-label="Duration unit" class="duration-unit" [field]="{name:'unit', label:'Duration unit', options:unitOptions, value:unit}"></select>
+    </div>
+    <div class="toggles">
+      <div class="toggle"><embed-toggle id="live" name="live" label="Show live rankings" [checked]="live" /><span>Show live rankings</span></div>
+      <div class="toggle"><embed-toggle id="allow-changes" name="allow_changes" label="Allow members to change their vote" [checked]="allowChanges" /><span>Allow vote changes</span></div>
+    </div>
+    <p id="notice" class="notice">{{notice}}</p>
+    <embed-button id="start" variant="primary" [action]="setupAction" [actionArgs]="{poll:poll, step:'start'}" label="Start poll" />
+  } @else if (stage === 'posted') {
+    <h2>Poll posted</h2>
+    <p>{{question}}</p>
+    <p class="muted">Voting and results appear in this channel.</p>
+    <p class="muted">Ends: {{endsAt}}</p>
+  } @else {
+    @if (stage === 'results') {
+      <h2>Poll results</h2>
+      <p>{{question}}</p>
+      <p class="muted">Voting closed</p>
+    } @else {
+      <div class="poll-heading">
+        <h2 id="poll-title" class="poll-title">{{question}}</h2>
+        <p id="poll-end-time" class="muted end-time">Ends: {{endsAt}}</p>
+      </div>
+    }
+    <div [class]="stage === 'voting' ? 'options voting-options active-options' : 'options voting-options'">
+      @for (row of rows; track row.index) {
+        @if (stage === 'results') {
+          <div [id]="'result-' + row.index" class="ballot result">
+            <span class="grow">{{row.rank}}. {{row.label}}</span>
+            <span class="count">{{row.count}} {{row.count === 1 ? 'vote' : 'votes'}} · {{row.percent}}%</span>
+          </div>
+        } @else {
+          <button [id]="'choice-' + row.index" class="ballot" [action]="voteAction" [actionArgs]="{poll:poll, choice:row.index}" [attributes]="showResults ? {'aria-label':row.label, 'aria-description':row.count + ' votes, ' + row.percent + '%'} : {}">{{row.label}}</button>
+        }
+      }
+    </div>
+    @if (stage === 'voting') {
+      <embed-button id="end-poll" [visibleWhen]="{version:1, condition:{op:'member', id:owner}}" [action]="voteAction" [actionArgs]="{poll:poll, step:'end'}" label="End poll" />
+    }
+  }
+</div>

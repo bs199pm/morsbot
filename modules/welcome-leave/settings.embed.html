@@ -1,0 +1,30 @@
+<div class="card" [presentation]="presentation" [script]="script">
+  <div class="heading">
+    <h2>Welcome &amp; goodbye</h2>
+  </div>
+  <div class="settings-body">
+    <channel-selector [channelOptions]="channelOptions" label="Notification channel" [channelId]="channelId" [directoryVersion]="directoryVersion" [choice]="choice" [query]="query" [channelLabel]="channelLabel" [resultText]="resultText" />
+
+    <div class="message-row">
+      <span class="message-title">Welcome message</span>
+      <div class="message-controls">
+        <embed-toggle id="welcome-enabled" [label]="welcomeEnabled ? 'Welcome message: enabled' : 'Welcome message: disabled'" [checked]="welcomeEnabled" [action]="saveAction" [actionArgs]="{message: 'welcome', enabled: !welcomeEnabled}" />
+        <embed-button id="preview-welcome" [action]="previewAction" [actionArgs]="{message: 'welcome'}" ariaLabel="Preview welcome message" label="Preview" />
+      </div>
+    </div>
+    <div class="message-row">
+      <span class="message-title">Leave message</span>
+      <div class="message-controls">
+        <embed-toggle id="leave-enabled" [label]="leaveEnabled ? 'Leave message: enabled' : 'Leave message: disabled'" [checked]="leaveEnabled" [action]="saveAction" [actionArgs]="{message: 'leave', enabled: !leaveEnabled}" />
+        <embed-button id="preview-leave" [action]="previewAction" [actionArgs]="{message: 'leave'}" ariaLabel="Preview leave message" label="Preview" />
+      </div>
+    </div>
+  
+    <div class="footer">
+      <div class="actions">
+        <embed-button id="save" variant="primary" [events]="{click: saveAction}" label="Save" />
+        <span id="notice" class="notice">{{ notice }}</span>
+      </div>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,9 @@
+.role-control { display: grid; gap: 6px; }
+.selector-label { font-weight: 500; }
+.muted { color: #ada8b9; font-size: 12px; }
+.draft { display: none; }
+.role-popup { position: absolute; top: calc(1.5em + 44px); bottom: 0px; max-height: 180px; left: 0px; right: 0px; z-index: 10; padding: 8px; display: none; flex-direction: column; gap: 8px; background-color: #21192e; border: 1px solid #bf9ef147; border-radius: 12px; box-shadow: 0 12px 32px #00000066; overflow: hidden; }
+.search { flex-shrink: 0; }
+.role-list { flex: 1; min-height: 0px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #bf9ef166 #00000000; }
+.field { width: 100%; height: 32px; padding: 4px 10px; border-width: 1px; border-style: solid; border-radius: 10px; color: #f6f3fc; font-size: 14px; line-height: 1.4286; font-weight: 400; }
+.role { text-align: left; display: block; position: relative; padding-right: 32px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
