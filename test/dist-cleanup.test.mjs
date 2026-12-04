@@ -10,7 +10,7 @@ async function fixture(t) {
   t.after(()=>rm(root,{recursive:true,force:true}));await mkdir(dist,{recursive:true});
   const current='Morsbot-0.1.12-Windows-x64-Setup.exe',old='Morsbot-0.1.11-Windows-x64-Setup.exe';
   const volumes=['Morsbot-AI-aaaaaaaaaaaaaaaa.7z.001','Morsbot-AI-aaaaaaaaaaaaaaaa.7z.002'];
-  for(const name of [current,current+'.blockmap',old,old+'.blockmap',...volumes,'Morsbot-AI-bbbbbbbbbbbbbbbb.7z.001','release.json','SHA256SUMS','notes.txt'])await writeFile(path.join(dist,name),'fixture');
+  for(const name of [current,current+'.blockmap','latest.yml',old,old+'.blockmap',...volumes,'Morsbot-AI-bbbbbbbbbbbbbbbb.7z.001','release.json','SHA256SUMS','notes.txt'])await writeFile(path.join(dist,name),'fixture');
   await mkdir(path.join(dist,'win-unpacked'));
   await mkdir(path.join(root,'dist','v0.1.11'));
   await writeFile(path.join(root,'dist','v0.1.11',old),'previous release');
@@ -25,7 +25,7 @@ test('successful release keeps current installer, release metadata',async t=>{
   const f=await fixture(t);await cleanDist(f.root,'0.1.12',{preserveRelease:true});
   assert.deepEqual((await readdir(path.join(f.root,'dist'))).sort(),['models','v0.1.12']);
   assert.deepEqual(await readdir(path.join(f.root,'dist','models')),['personal.gguf']);
-  assert.deepEqual((await readdir(f.dist)).sort(),[f.current,f.current+'.blockmap','release.json','SHA256SUMS','notes.txt','win-unpacked'].sort());
+  assert.deepEqual((await readdir(f.dist)).sort(),[f.current,f.current+'.blockmap','latest.yml','release.json','SHA256SUMS','notes.txt','win-unpacked'].sort());
 });
 test('standalone packaging invalidates prior release metadata',async t=>{
   const f=await fixture(t);await cleanDist(f.root,'0.1.12');

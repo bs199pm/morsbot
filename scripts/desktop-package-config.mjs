@@ -4,6 +4,7 @@ import path from 'node:path';
 export function desktopPackageConfig(root, output, {appId='org.pulchra.morsbot', productName='Morsbot'}={}) {
   return {
     appId, productName, electronVersion:'44.5.1',
+    publish:{provider:'github',owner:'bs199pm',repo:'morsbot',releaseType:'release'},
     electronDist:process.env.PULCHRA_ELECTRON_DIST??path.join(root, 'node_modules/electron/dist'), electronLanguages:['en-US'],
     directories:{output}, asar:false, npmRebuild:false,
     files:['**/*'], win:{target:'nsis', signExecutable:false, icon:path.join(root, 'assets/icon.ico')},

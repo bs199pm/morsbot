@@ -14,7 +14,7 @@
     "package:desktop": "node scripts/package-desktop.mjs",
     "release": "node scripts/release.mjs",
     "publish": "node scripts/release.mjs --publish-only",
-    "test:release": "node --test test/release.test.mjs test/dist-cleanup.test.mjs test/desktop-ai.test.mjs test/live-command-dispatch.test.mjs",
+    "test:release": "node --test test/release.test.mjs test/dist-cleanup.test.mjs test/desktop-ai.test.mjs test/live-command-dispatch.test.mjs test/auto-update.test.mjs",
     "test:desktop-model": "node --test test/desktop-model.acceptance.mjs",
     "test:desktop": "node --test test/desktop.acceptance.mjs",
     "test:desktop-removal": "node --test test/central-desktop-invite.acceptance.mjs",
@@ -56,7 +56,8 @@
     "pretest": "npm run build",
     "test:selectors": "node scripts/build.mjs && node --test test/entity-selectors.test.mjs",
     "test:desktop-modules": "node --test --test-concurrency=1 test/central-desktop-invite.acceptance.mjs test/central-module-commands.acceptance.mjs",
-    "test:central-browser": "node scripts/build.mjs && node --test test/central-browser.acceptance.mjs"
+    "test:central-browser": "node scripts/build.mjs && node --test test/central-browser.acceptance.mjs",
+    "test:desktop-updates": "node --test test/auto-update.acceptance.mjs"
   },
   "devDependencies": {
     "electron": "^44.5.1",
@@ -64,9 +65,10 @@
     "typescript": "5.9.3"
   },
   "dependencies": {
-    "@pulchra/standard-library": "file:vendor/pulchra-standard-library-0.2.231.tgz",
+    "@pulchra/standard-library": "file:vendor/pulchra-standard-library-0.2.232.tgz",
     "chart.js": "4.6.1",
     "chess.js": "1.4.0",
+    "electron-updater": "6.8.11",
     "esbuild": "0.28.1",
     "playwright-core": "1.63.0"
   }

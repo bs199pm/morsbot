@@ -14,7 +14,7 @@ import {distDirectory,latestLocalRelease} from './dist-directory.mjs';
 import {cleanDist} from './clean-dist.mjs';
 import {acquireReleaseLock} from './release-lock.mjs';
 
-export const repository = 'matthewMelang/morsbot';
+export const repository = 'bs199pm/morsbot';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const versionPattern = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const compare = (a, b) => {
@@ -77,7 +77,8 @@ export async function publishBuild(directory, manifest, github = {gh, inventory,
     || !/^[a-f0-9]{40}$/.test(manifest.sourceRevision)) throw new Error('Invalid release manifest.');
   const names = manifest.assets.map(a => a.name);
   const installer = `Morsbot-${manifest.version}-Windows-x64-Setup.exe`;
-  if(names.length !== 1 || names[0] !== installer) throw new Error('Expected one standalone installer.');
+  if(JSON.stringify(names)!==JSON.stringify([installer,installer+'.blockmap','latest.yml']))
+    throw new Error('Expected installer, blockmap and automatic-update metadata.');
   const assets = await describeAssets(directory, names);
   if (JSON.stringify(assets) !== JSON.stringify(manifest.assets)) throw new Error('Release assets changed.');
   const metadata = await describeAssets(directory, ['release.json']);
@@ -98,7 +99,7 @@ export async function publishBuild(directory, manifest, github = {gh, inventory,
     && JSON.parse(github.gh('api',`repos/${repository}/commits/${tag}`)).sha !== manifest.sourceRevision)
     throw new Error('Existing tag differs from source.');
   if (!release) github.gh('release','create',tag,'--repo',repository,'--target',manifest.sourceRevision,'--draft',
-    '--title',`Morsbot ${tag}`,'--notes','Windows x64 installer (unsigned). Download Setup and ALL Morsbot-AI .7z volumes into the same folder, then run Setup. Keep the volume filenames unchanged. SHA256SUMS contains checksums.');
+    '--title',`Morsbot ${tag}`,'--notes','Windows x64 installer (unsigned). Download and run Setup. Installed copies automatically download stable updates and restart. SHA256SUMS contains checksums.');
   release = await settled(() => github.inventory('releases').find(r => r.tag_name === tag), Boolean);
   if (release.target_commitish !== manifest.sourceRevision) throw new Error('Release target differs from source.');
   const remote = github.inventory(`releases/${release.id}/assets`), missing = [];
@@ -153,9 +154,11 @@ async function main() {
       task('test:commands-live');
       task('test:desktop-model');
       task('test:desktop-installer');
+      task('test:desktop-updates');
       // The central invite and module fixtures above exercise removal, live controls and profile changes.
       if (git('rev-parse','HEAD') !== revision || git('status','--porcelain')) throw new Error('Source changed during packaging.');
-      const assets = await describeAssets(directory,[`Morsbot-${version}-Windows-x64-Setup.exe`]);
+      const installer=`Morsbot-${version}-Windows-x64-Setup.exe`;
+      const assets = await describeAssets(directory,[installer,installer+'.blockmap','latest.yml']);
       manifest = {repository,version,sourceRevision:revision,assets};
       await writeFile(manifestPath,JSON.stringify(manifest,null,2)+'\n');
       const sums = [...assets,...await describeAssets(directory,['release.json'])];

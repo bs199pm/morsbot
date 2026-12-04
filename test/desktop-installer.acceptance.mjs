@@ -105,9 +105,12 @@ test('Windows installer installs an isolated copy, passes UI acceptance, and uni
   // NSIS also removes APP_PACKAGE_NAME data: never use production's package name here.
   manifest.name=packageName;
   await writeFile(path.join(payload,'resources/app/package.json'),JSON.stringify(manifest));
+  await writeFile(path.join(payload,'resources/app-update.yml'),
+    `provider: generic\nurl: http://127.0.0.1:9\nupdaterCacheDirName: ${packageName}-updater\n`);
   await build({projectDir:path.join(payload, 'resources/app'), prepackaged:payload,
     targets:Platform.WINDOWS.createTarget('nsis', Arch.x64), publish:'never',
-    config:desktopPackageConfig(root, output, identity)});
+    config:{...desktopPackageConfig(root, output, identity),
+      publish:{provider:'generic',url:'http://127.0.0.1:9'}}});
   const installer = path.join(output, `${identity.productName}-${manifest.version}-Windows-x64-Setup.exe`);
   t.diagnostic('Installing the isolated package, including the inference runtime without a model.');
   await exec(installer, ['/S', `/D=${target}`], {windowsHide:true, timeout:300000});

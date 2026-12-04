@@ -8,11 +8,12 @@ import {LocalAI} from './ai.mjs';
 import {BuilderConfig} from './builder-config.mjs';
 import {RolesConfig} from './roles-config.mjs';
 import {moduleEnabled} from '../.build/modules/global-controls.js';
+import {startAutomaticUpdates,saveUpdateResume,consumeUpdateResume} from './auto-update.mjs';
 
 const runtime = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const directory = path.resolve(process.env.MORSBOT_DESKTOP_DATA_ROOT || path.join(app.getPath('appData'), 'Morsbot'));
 app.setPath('userData', directory);
-let window, controller, ai, tray, quitting = false;
+let window, controller, ai, tray, updates, quitting = false;
 if(!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => {window?.show(); window?.focus();});
@@ -116,6 +117,7 @@ else {
     if(!quitting && (controller.child || ai.child || ai.starting)) {event.preventDefault(); window.hide();}
   });
   app.on('before-quit', event => {
+    updates?.stop();
     if(quitting) return;
     event.preventDefault();
     void Promise.all([controller.stop(), ai.stop()]).then(() => {quitting = true; app.quit();}).catch(error => {controller.log(error.message, {level:'error'}); window.show();});
@@ -123,8 +125,23 @@ else {
   app.on('window-all-closed', () => app.quit());
   await window.loadFile(path.join(runtime, 'desktop/ui/index.html'));
   window.setTitle(app.isPackaged ? `Morsbot v${controller.version}` : 'Morsbot (development)');
-  if(controller.settings.autoStart && (controller.settings.communities.length || controller.settings.pendingCommunities.length)) {
+  const resumeAfterUpdate=await consumeUpdateResume(directory);
+  if((controller.settings.autoStart||resumeAfterUpdate) && (controller.settings.communities.length || controller.settings.pendingCommunities.length)) {
     void controller.start().catch(error => controller.log(error.message, {level:'error'}));
+  }
+  if(app.isPackaged && process.platform==='win32') {
+    const {default:electronUpdater}=await import('electron-updater');
+    updates=startAutomaticUpdates({updater:electronUpdater.autoUpdater,
+      prepareInstall:async()=>{
+        if(controller.busy)throw Error('Automatic update deferred until the current operation finishes.');
+        const running=!!controller.child;
+        await Promise.all([controller.stop(),ai.stop()]);
+        await saveUpdateResume(directory,running);
+        controller.log('Installing Morsbot update and restarting.');
+        quitting=true;
+      },
+      onError:error=>{quitting=false;controller.log(`Automatic update: ${error.message}`,{level:'error'});},
+    });
   }
   }).catch(error => {terminalLog('Desktop startup failed', {level:'error',source:'desktop',fields:{error:errorDetails(error)}}); app.exit(1);});
 }

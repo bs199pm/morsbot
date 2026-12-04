@@ -66,7 +66,7 @@ test('retention keeps five stable versions and preserves drafts, prereleases, un
 async function fixture(t) {
   const directory=await mkdtemp(path.join(os.tmpdir(),'morsbot-release-'));
   t.after(async()=>{assert.match(path.basename(directory),/^morsbot-release-/);await rm(directory,{recursive:true,force:true});});
-  const names=['Morsbot-0.1.7-Windows-x64-Setup.exe'];
+  const names=['Morsbot-0.1.7-Windows-x64-Setup.exe','Morsbot-0.1.7-Windows-x64-Setup.exe.blockmap','latest.yml'];
   for(const name of names) await writeFile(path.join(directory,name),name);
   const manifest={repository,version:'0.1.7',sourceRevision:'a'.repeat(40),assets:await describeAssets(directory,names)};
   await writeFile(path.join(directory,'release.json'),JSON.stringify(manifest));
@@ -96,6 +96,11 @@ test('complete release uploads Setup and checksums before publishing and pruning
 test('missing local installer prevents all GitHub mutations',async t=>{
   const f=await fixture(t);await rm(path.join(f.directory,f.manifest.assets[0].name));
   await assert.rejects(publishBuild(f.directory,f.manifest,f.github));assert.equal(f.calls.length,0);
+});
+test('missing update metadata prevents publishing an unusable automatic update',async t=>{
+  const f=await fixture(t);await rm(path.join(f.directory,'latest.yml'));
+  await assert.rejects(publishBuild(f.directory,f.manifest,f.github));
+  assert.equal(f.calls.length,0);
 });
 test('failed upload leaves draft and older releases intact; publish can resume',async t=>{
   const f=await fixture(t), original=f.github.gh;

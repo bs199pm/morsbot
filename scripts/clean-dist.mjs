@@ -8,7 +8,7 @@ export async function cleanDist(root,version,{preserveRelease=false}={}) {
   const directory=distDirectory(await realpath(root),version);
   if((await lstat(directory)).isSymbolicLink() || await realpath(directory)!==directory)throw new Error('Refusing redirected dist directory.');
   const installer=`Morsbot-${version}-Windows-x64-Setup.exe`;
-  const keep=new Set([installer,installer+'.blockmap']);
+  const keep=new Set([installer,installer+'.blockmap','latest.yml']);
   for(const name of [installer]) {
     const file=path.join(directory,name),info=await lstat(file);
     if(!info.isFile() || info.isSymbolicLink() || !info.size || await realpath(file)!==file)throw new Error(`Current build asset missing or redirected: ${name}`);

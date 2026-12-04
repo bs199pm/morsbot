@@ -1,5 +1,29 @@
 # Morsbot
 
+## Automatic Windows updates
+
+Installed Morsbot checks stable releases in
+[`bs199pm/morsbot`](https://github.com/bs199pm/morsbot/releases) at startup and
+every 15 minutes while the app is running, including in the tray. It downloads
+and verifies the update, stops its bot and AI workers, then installs silently and
+relaunches. A bot that was running resumes after the update without changing the
+saved auto-start preference. Settings, communities and account files are retained;
+the bot is briefly offline during installation. Prereleases and downgrades are
+disabled, and development launches do not check for updates.
+
+Existing installations need one manual installation of an updater-enabled
+release. After that, publish new stable releases through `release.py` or
+`npm run release`; publishing source commits alone does not update installed apps.
+The publisher uploads the installer, its blockmap and `latest.yml`, verifies them,
+and only then publishes the release. No GitHub login is required on clients.
+Failed downloads or worker shutdowns leave installation pending for a later check;
+errors appear in Morsbot's logs. A closed app checks when next launched.
+
+Updater tests: `node --test test/auto-update.test.mjs`. Real Windows installer
+acceptance: `npm run test:desktop-updates` after packaging (or set
+`MORSBOT_TEST_EXE` to a packaged `Morsbot.exe`). It uses an isolated installation,
+separate data and a local HTTP update feed, with no GitHub publication.
+
 ## Central SDK migration
 
 In Morsbot, open **Add community**, paste the invitation and choose **Join community**. In the community's join requests, the owner reviews the named permissions Morsbot requested and confirms the decision. Morsbot accepts the matching installation using its own device. The owner can see the installation in **API & Bots**. An automatic invitation still requires this review for a bot. A pending request survives stopping and starting Morsbot.

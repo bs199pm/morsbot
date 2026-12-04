@@ -34,7 +34,7 @@ async function fixture(t) {
   const run = async (command, args, options) => {
     if (command === 'gh') {
       if (args[0] === 'api') return JSON.stringify({tag_name: 'v0.1.6', draft: false, prerelease: false, assets: [{name}]});
-      assert.deepEqual(args.slice(0, 7), ['release', 'download', 'v0.1.6', '--repo', 'matthewMelang/pulchra-bot-std-lib', '--pattern', name]);
+      assert.deepEqual(args.slice(0, 7), ['release', 'download', 'v0.1.6', '--repo', 'bs199pm/pulchra-sdk', '--pattern', name]);
       staging = args.at(-1);
       await copyFile(archive, path.join(staging, name));
       return '';

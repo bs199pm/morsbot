@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {commandCatalog,dispatchPrivateCommand,publishInitialCatalog} from '../desktop/central-commands.mjs';
 import {LeaderboardModule} from '../.build/modules/leaderboard.js';
 import {enableCentralCards} from '../.build/modules/shared/render-card.js';
-import {testDirectory} from '../../frontend/acceptance/test-workspace.mjs';
+import {testDirectory} from '../../pulchra-app/acceptance/test-workspace.mjs';
 import {pathToFileURL} from 'node:url';
 import path from 'node:path';
 

@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-const repository = 'matthewMelang/pulchra-bot-std-lib';
+const repository = 'bs199pm/pulchra-sdk';
 const root = fileURLToPath(new URL('../', import.meta.url));
 
 export async function runCommand(command, args, {cwd, capture = false} = {}) {
