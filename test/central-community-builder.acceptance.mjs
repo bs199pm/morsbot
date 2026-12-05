@@ -66,8 +66,9 @@ test('Channels sync creates 52 channels and the worker still answers commands',a
 test('Roles section applies setup priority and repairs an existing reversed order',async t=>{
   const {desktop,owner,scopeId,channel,catalog,review}=await joinedDesktop(t,{beforeCatalog:availableCatalog});
   const directory=path.join(desktop,'config','community-builder');
-  const setup=JSON.parse(await readFile(new URL('../modules/community-builder/setup.json',import.meta.url),'utf8'));
-  const roles=setup.roles.map(({imageURL,...role})=>role),names=roles.map(role=>role.name);
+  // Keep the role-order fixture independent of ignored operator configuration.
+  const roles=Array.from({length:34},(_,index)=>({name:'Fixture role '+(34-index)}));
+  const names=roles.map(role=>role.name);
   assert.equal(names.length,34);
   await mkdir(directory,{recursive:true});
   await writeFile(path.join(directory,'setup.json'),JSON.stringify({categories:{},roles,emojis:[]}));
