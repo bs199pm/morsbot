@@ -82,3 +82,10 @@ Thumbs.db
 !/vendor/pulchra-standard-library-0.2.230.tgz
 !/vendor/pulchra-standard-library-0.2.231.tgz
 !/vendor/pulchra-standard-library-0.2.232.tgz
+
+# Tests and their runners are maintained locally, outside the public repository.
+/test/
+*.test.*
+*.spec.*
+*.acceptance.*
+/scripts/test-*.mjs
