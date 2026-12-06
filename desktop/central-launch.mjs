@@ -1,5 +1,5 @@
 import {createHash, randomBytes, randomUUID} from 'node:crypto';
-import {link, mkdir, readFile, rename, unlink, writeFile} from 'node:fs/promises';
+import {link, mkdir, readFile, unlink, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 
@@ -38,20 +38,8 @@ async function createOnce(file, contents) {
 
 export async function configureManagedHost(root) {
   const config = path.join(root,'host.json');
-  await createOnce(config,JSON.stringify({bind:'127.0.0.1:0',data_dir:path.join(root,'vault'),local_token_stdin:true}));
-  const settings = JSON.parse(await readFile(config,'utf8'));
-  if (settings.default_server_url || process.env.PULCHRA_SERVER_URL || !process.env.LOCALAPPDATA) return config;
-  const file = path.join(process.env.LOCALAPPDATA,'PulchraServer','Server address.txt');
-  let address;
-  try { address = (await readFile(file,'utf8')).trim(); }
-  catch (error) { if (error.code === 'ENOENT') return config; throw error; }
-  const port = /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})$/.exec(address)?.[1];
-  if (!port || Number(port)>65535) throw Error('Invalid local Pulchra Server installer address.');
-  const temporary = config + '.' + randomUUID();
-  try {
-    await writeFile(temporary,JSON.stringify({...settings,default_server_url:address,allow_loopback_server_http:true}),{flag:'wx',mode:0o600});
-    await rename(temporary,config);
-  } finally { await unlink(temporary).catch(error=>{if(error.code!=='ENOENT')throw error;}); }
+  await createOnce(config,JSON.stringify({bind:'127.0.0.1:0',data_dir:path.join(root,'vault'),local_token_stdin:true,
+    default_server_url:'https://d3qecppwfnjvnm.cloudfront.net'}));
   return config;
 }
 
