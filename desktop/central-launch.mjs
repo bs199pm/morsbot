@@ -36,17 +36,19 @@ async function createOnce(file, contents) {
   } finally { await unlink(temporary).catch(error=>{if(error.code!=='ENOENT')throw error;}); }
 }
 
-export async function configureManagedHost(root) {
+export async function configureManagedHost(root, serverUrl) {
   const config = path.join(root,'host.json');
+  try { await readFile(config); return config; } catch(error) { if(error.code!=='ENOENT')throw error; }
+  if(!serverUrl)throw Error('Choose a server in Preferences before starting Morsbot.');
   await createOnce(config,JSON.stringify({bind:'127.0.0.1:0',data_dir:path.join(root,'vault'),local_token_stdin:true,
-    default_server_url:'https://d3qecppwfnjvnm.cloudfront.net'}));
+    default_server_url:serverUrl}));
   return config;
 }
 
-export async function botLaunchSettings({directory,binary,config,scopeIds}) {
+export async function botLaunchSettings({directory,binary,config,scopeIds,serverUrl}) {
   const root = path.resolve(directory,'central-v2');
   await mkdir(root,{recursive:true});
-  if (!config) config = await configureManagedHost(root);
+  if (!config) config = await configureManagedHost(root, serverUrl);
   const file = path.join(root,'credential.dpapi');
   let protectedBytes;
   try {protectedBytes = await readFile(file);} catch (error) {

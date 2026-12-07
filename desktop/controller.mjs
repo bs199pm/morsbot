@@ -43,6 +43,8 @@ export class Controller extends EventEmitter {
     this.logSequence += this.logs.length;
     this.controls = readControls(path.join(this.config,'global-controls.json'));
     this.settings = {...defaults(), ...await read(path.join(this.directory, 'preferences.json'), {})};
+    const config=await read(process.env.MORSBOT_HOST_CONFIG || path.join(this.account,'central-v2','host.json'),{});
+    this.boundServer=config.default_server_url || process.env.PULCHRA_SERVER_URL || null;
     this.botProfile = await readProfile(this.config, this.runtime);
     for (const [dir, name] of [['community-builder','setup'], ['roles','reaction_roles'], ['morsreply','ai']]) {
       await mkdir(path.join(this.config, dir), {recursive:true});
@@ -55,7 +57,7 @@ export class Controller extends EventEmitter {
     pendingCommunity:this.pendingCommunity ? {...this.pendingCommunity} : null,
     queuedCommands:[...this.queueEntries.values()].flatMap(entries=>[...entries.values()]).sort((a,b)=>(a.requestedAt??Infinity)-(b.requestedAt??Infinity)),
     queueDetailsAvailable:this.queueEntries.size>0,
-    autoStart:this.settings.autoStart, profile:this.botProfile, controls:this.controls, moduleCatalog:allCommands.map(({name,module,description})=>({name,module,description})),
+    serverUrl:this.boundServer || this.settings.serverUrl,serverBound:!!this.boundServer,autoStart:this.settings.autoStart, profile:this.botProfile, controls:this.controls, moduleCatalog:allCommands.map(({name,module,description})=>({name,module,description})),
     communities:this.settings.communities.map(c => ({...c, online:this.active.has(c.id), history:this.history.snapshot(c.id)})),
     pendingCommunities:this.settings.pendingCommunities.map(c=>({...c,pending:true,status:'Awaiting approval'})),
     moduleMetrics:Object.fromEntries([...new Set(allCommands.map(c=>c.module))].map(id=>[id,this.history.commandSummary(`module:${id}`)])),
@@ -166,6 +168,11 @@ export class Controller extends EventEmitter {
   async preferences(value) {
     if(this.busy) throw new Error('Wait for the current operation to finish.');
     if(typeof value?.autoStart !== 'boolean') throw new Error('Invalid preferences.');
+    if(value.serverUrl && !this.boundServer){
+      const server=new URL(value.serverUrl);
+      if(server.protocol!=='https:' || server.username || server.password || server.search || server.hash || server.pathname!=='/')throw Error('Enter an HTTPS server address.');
+      this.settings.serverUrl=server.origin;
+    }
     this.settings.autoStart = value.autoStart; await this.save(); this.update();
   }
   async profile(value) {
@@ -322,9 +329,11 @@ export class Controller extends EventEmitter {
     try {await Promise.race([exit, new Promise((_, reject) => {timer = setTimeout(() => reject(new Error('The bot is still stopping. Wait before resetting or closing.')), 20000);})]);}
     finally {clearTimeout(timer); await this.exitCleanup; await this.history.flush();}
   }
-  centralSettings() {
-    return botLaunchSettings({directory:this.account, config:process.env.MORSBOT_HOST_CONFIG,
-      binary:process.env.PULCHRA_V2_BINARY || path.join(this.runtime,'bin','pulchra-host-v2.exe'), scopeIds:[]});
+  async centralSettings() {
+    const settings=await botLaunchSettings({directory:this.account, config:process.env.MORSBOT_HOST_CONFIG,
+      binary:process.env.PULCHRA_V2_BINARY || path.join(this.runtime,'bin','pulchra-host-v2.exe'), scopeIds:[],serverUrl:this.boundServer || this.settings.serverUrl || process.env.PULCHRA_SERVER_URL});
+    this.boundServer ||= this.settings.serverUrl;
+    return settings;
   }
   async removeCommunity(id) {
     if(this.busy) throw new Error('Wait for the current operation to finish.');
@@ -365,7 +374,7 @@ export class Controller extends EventEmitter {
     await this.history.clear();
     this.logStore.clear();
     this.queueDepths.clear();this.queueEntries.clear();
-    this.controls = {disabledModules:[],disabledCommands:[]}; this.settings = defaults(); this.logs = []; this.active.clear(); this.phase = 'Stopped';
+    this.boundServer=null; this.controls = {disabledModules:[],disabledCommands:[]}; this.settings = defaults(); this.logs = []; this.active.clear(); this.phase = 'Stopped';
     await this.save(); await this.init(); this.update();
     } finally {this.busy = false; this.update();}
   }

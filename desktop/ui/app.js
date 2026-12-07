@@ -294,6 +294,8 @@ function renderMetrics(metrics) {
 
 }
 function render(state) {
+  $('account-server').disabled=!!state.serverBound;
+  if(state.serverBound)$('account-server').value=state.serverUrl || '';
   current = state;
   $('ai-model-path').textContent=state.ai?.modelPath || 'No model selected';
   $('ai-status').textContent=state.ai?.switching ? 'Switching model...' : state.ai?.status || '';
@@ -357,7 +359,7 @@ $('confirm-remove').onclick = () => action(async () => {
   catch(error) {$('remove-dialog').close(); throw error;}
   finally {$('confirm-remove').disabled = false;}
 }, 'Community removed. Start the bot to reconnect to remaining communities.');
-$('preferences-form').onsubmit = event => {event.preventDefault(); void action(() => api.preferences({autoStart:$('auto-start').checked}), 'Preferences saved.');};
+$('preferences-form').onsubmit = event => {event.preventDefault(); void action(() => api.preferences({serverUrl:$('account-server').value,autoStart:$('auto-start').checked}), 'Preferences saved.');};
 function renderBuilderState() {
   $('builder-fields').disabled = !builderLoaded || builderWorking || !!current?.busy;
   $('builder-draft').textContent = builderWorking ? 'Working…' : builderDirty ? 'Unsaved changes' : 'Saved';
@@ -504,7 +506,7 @@ $('reset').onclick = () => {$('confirmation').value = ''; $('reset-dialog').show
 $('cancel-reset').onclick = () => $('reset-dialog').close();
 $('confirm-reset').onclick = () => action(async () => {await api.reset($('confirmation').value); profileDirty = false; builderLoaded = false; builderDirty = false; rolesLoaded = false; rolesDirty = false; aiLoaded = false; aiDirty = false; $('ai-system-prompt').value = ''; $('roles-json').value = ''; $('profile-picture').value = ''; render(current); $('reset-dialog').close(); $('auto-start').checked = false;}, 'Reset complete. Add an invite to start fresh.');
 api.subscribe(render);
-void action(async () => {const state = await api.state(); $('auto-start').checked = state.autoStart; render(state);});
+void action(async () => {const state = await api.state(); $('account-server').value=state.serverUrl || ''; $('account-server').disabled=state.serverBound; $('auto-start').checked = state.autoStart; render(state);});
 
 setInterval(() => {void api.state().then(render).catch(() => {});}, 60000);
 
