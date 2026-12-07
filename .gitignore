@@ -89,3 +89,4 @@ Thumbs.db
 *.spec.*
 *.acceptance.*
 /scripts/test-*.mjs
+!/vendor/pulchra-standard-library-0.2.243.tgz
