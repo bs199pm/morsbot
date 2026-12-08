@@ -1,7 +1,7 @@
 import {slashCommands} from '@pulchra/standard-library/commands';
 import {enableCentralCards} from '../.build/modules/shared/render-card.js';
 import {MorsbotModule} from '../.build/modules/morsbot.js';
-import {communityBuilder,dailyStreak, levels, trials, cleanStreak, morsReply, starboard, welcomeLeave, stats, polls, games, roles, leaderboard,music} from '../.build/commands.js';
+import {newUser,communityBuilder,dailyStreak, levels, trials, cleanStreak, morsReply, starboard, welcomeLeave, stats, polls, games, roles, leaderboard,music} from '../.build/commands.js';
 import {reloadControls, commandEnabled} from '../.build/modules/global-controls.js';
 import {terminalLog,withLogContext} from '@pulchra/standard-library/logging';
 import {startBotHost, connectBotAccount} from './central-account.mjs';
@@ -33,6 +33,7 @@ process.on('message', message => {
   if (message?.type === 'apply-modules') {
     try {
       reloadControls();
+      newUser.controlsChanged();
       process.send?.({type:'modules-applied',requestId:message.requestId});
     } catch {
       process.send?.({type:'modules-applied',requestId:message.requestId,error:'Could not load saved module controls.'});
@@ -83,7 +84,7 @@ try {
   const commands = [...slashCommands(new MorsbotModule(), {module:'morsbot'}),
     ...slashCommands(music,{module:'music'}),
     ...slashCommands(communityBuilder,{module:'community-builder'}),
-    ...slashCommands(welcomeLeave,{module:'welcome-leave'}),...slashCommands(stats,{module:'stats'}),
+    ...slashCommands(newUser,{module:'new-user'}),...slashCommands(welcomeLeave,{module:'welcome-leave'}),...slashCommands(stats,{module:'stats'}),
     ...slashCommands(polls,{module:'polls'}),...slashCommands(games,{module:'games'}),...slashCommands(roles,{module:'roles'}),
     ...slashCommands(leaderboard,{module:'leaderboard'}),
     ...slashCommands(starboard,{module:'starboard'}),

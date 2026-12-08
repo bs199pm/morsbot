@@ -1,0 +1,7 @@
+.card { position:relative; display:grid; gap:14px; width:420px; max-width:100%; padding:18px; border:1px solid #bf9ef147; border-radius:14px; background-color:#21192e; color:#f6f3fc; }
+.row, .toggle { display:flex; align-items:center; gap:8px; }
+.row { justify-content:space-between; }
+h2, p { margin:0px; }
+p { color:#b8afc8; font-size:13px; }
+.days { width:80px; }
+.hidden { display:none; }

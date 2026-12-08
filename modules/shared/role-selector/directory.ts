@@ -9,13 +9,14 @@ const directoryVersion = async (roles: Role[]) => Array.from(new Uint8Array(awai
 const validId = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) && !/^0+$/.test(value);
 
 export class RoleDirectory {
+  constructor(private readonly assignableOnly = false) {}
   private cache = new Map<string, {expires: number; rows: Promise<Role[]>}>();
   invalidate(client: Pick<CommandClient, 'communityId'>) {this.cache.delete(client.communityId);}
   async load(client: CommandClient): Promise<Role[]> {
     const cached = this.cache.get(client.communityId);
     if (cached && cached.expires > Date.now()) return cached.rows;
     const rows = (async () => {
-      const result = await client.permission.admin({kind: 'list_roles'}) as {kind: string; rows: Role[]};
+      const result = await client.permission.admin({kind: 'list_roles', ...(this.assignableOnly ? {assignableOnly: true} : {})}) as {kind: string; rows: Role[]};
       if (result.kind !== 'roles' || !Array.isArray(result.rows)) throw new Error('Invalid role directory.');
       const roles = new Map<string, Role>();
       for (const role of result.rows) {

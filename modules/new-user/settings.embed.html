@@ -1,0 +1,9 @@
+<div class="card" [presentation]="presentation" [script]="script">
+  <div class="row"><h2>New user</h2><div class="toggle"><span>Enable</span><embed-toggle id="enabled" name="enabled" label="Enable new user role" [checked]="enabled" /></div></div>
+  <role-selector label="Role for new members" [roleId]="roleId" [directoryVersion]="directoryVersion" [choice]="choice" [roleLabel]="roleLabel" />
+  <div class="row"><span>Days after joining</span><input class="days" [field]="{name: 'days', label: 'Days after joining', kind: 'number', min: 1, max: 3650, required: true, value: days}" /></div>
+  <p>Morsbot removes the role when this period ends.</p>
+  <div class="hidden"><input [field]="{name: 'revision', label: 'Settings version', kind: 'text', value: revision, max_length: 32}" /></div>
+  <embed-button id="save" variant="primary" label="Save settings" [action]="action" />
+  @if (notice) {<p>{{notice}}</p>}
+</div>

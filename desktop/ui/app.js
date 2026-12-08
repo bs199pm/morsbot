@@ -613,7 +613,7 @@ $('clear-community-filter').onclick=()=>{communityFilters[communityFilterKey]=''
 const moduleFilters={name:'',status:'',invocations:null,errorRate:null,warnRate:null,latencyMs:null}, expandedModules=new Set();
 let moduleMetricsSignature;
 let moduleSort={key:'name',direction:1}, moduleDraft, moduleFilterKey, moduleFilterTrigger;
-const moduleLabels={'welcome-leave':'Welcome & goodbye','community-builder':'Community builder','daily-streak':'Daily streaks','clean-streak':'Clean streaks',morsreply:'AI replies',morsbot:'Bot commands'};
+const moduleLabels={'new-user':'New user','welcome-leave':'Welcome & goodbye','community-builder':'Community builder','daily-streak':'Daily streaks','clean-streak':'Clean streaks',morsreply:'AI replies',morsbot:'Bot commands'};
 const moduleMetricKeys=['invocations','errorRate','warnRate','latencyMs'];
 const emptyModuleMetrics={invocations:0,errorRate:null,warnRate:null,latencyMs:null};
 function metricMatches(metrics) {return moduleMetricKeys.every(key=>{

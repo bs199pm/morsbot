@@ -1,4 +1,4 @@
-import {welcomeLeave, games, communityBuilder, polls, morsReply, starboard, roles, dailyStreak, cleanStreak, levels, trials, leaderboard, stats, music} from '../.build/commands.js';
+import {newUser,welcomeLeave, games, communityBuilder, polls, morsReply, starboard, roles, dailyStreak, cleanStreak, levels, trials, leaderboard, stats, music} from '../.build/commands.js';
 import {moduleEnabled, commandEnabled} from '../.build/modules/global-controls.js';
 import {withLogContext} from '@pulchra/standard-library/logging';
 export function runModule(context, work) {if(moduleEnabled(context.module)) return withLogContext(context, work);}
@@ -7,6 +7,7 @@ function moduleInteractions(module, command, handlers) {
   return Object.fromEntries(Object.entries(handlers).map(([key, handler]) => [key, interaction(module, command, handler)]));
 }
 export const interactions = {
+    'new_user.save': interaction('new-user', 'new_user', context => newUser.save(context)),
     'music.manage': interaction('music', 'music', context => music.update(context)),
     'stats.manage': interaction('stats', 'stats', context => stats.update(context)),
     'leaderboard.view': interaction('leaderboard', 'leaderboard', context => leaderboard.update(context)),

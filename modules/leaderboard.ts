@@ -3,6 +3,7 @@ import type {CommandClient, CommandContext, InteractionContext} from './command-
 import {readJson, writeJson} from '@pulchra/standard-library/storage';
 import {renderEmbed} from './shared/render-card.js';
 import {LeaderboardEmbed, leaderboardDropdown} from './leaderboard/board.embed.js';
+import {rankedEntries} from './leaderboard/ranking.js';
 import {dropdownScript} from './shared/dropdown/dropdown.js';
 
 const DAY = 86400000;
@@ -38,8 +39,7 @@ export class LeaderboardModule {
         }))) throw new Error('Invalid leaderboard history.');
       const boards = await Promise.all(categories.map(async category => {
         const board = await this.sources[category].leaderboardEntries(client);
-        return {...board, entries: board.entries.filter(e => e.id !== client.authorId && e.score > 0)
-          .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))};
+        return {...board, entries: rankedEntries(board.entries, client.authorId)};
       }));
       const day = Math.floor(this.now() / DAY);
       const today = history.snapshots.find(s => s.day === day);

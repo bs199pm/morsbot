@@ -10,6 +10,7 @@ import {UserDirectory} from './shared/user-selector/directory.js';
 import {LevelsSettingsEmbed} from './levels/settings.embed.js';
 import {levelsSettingsScript} from './levels/settings.script.js';
 import {LevelsProgressEmbed, levelsProgressPresentation} from './levels/progress.embed.js';
+import {rankedEntries} from './leaderboard/ranking.js';
 import {MAX_XP, progress, thresholds} from './levels/curve.js';
 
 const WINDOW = 7 * 86400000;
@@ -36,7 +37,7 @@ export class LevelsModule {
   async leaderboardEntries(client: CommandClient) {
     const state = await this.read(client);
     return {entries: Object.entries(state.members).filter(([id, m]) => id !== client.authorId && m.xp > 0)
-      .map(([id, m]) => ({id, score: m.xp, value: `lvl ${progress(m.xp, state.doubling).level}`}))};
+      .map(([id, m]) => ({id, score: m.xp, value: `lvl ${progress(m.xp, state.doubling).level} - ${m.xp.toLocaleString('en-US')}xp`}))};
   }
   private file(community: string) {
     if (!validId(community)) throw new Error('Invalid Levels community.');
@@ -245,7 +246,10 @@ export class LevelsModule {
   async view(context: CommandContext) {
     const target = await this.target(context); if (!target) return;
     const state = await this.read(context.client);
-    const card = await compileEmbed(LevelsProgressEmbed, this.progressData(state, target.id, state.members[target.id]?.xp ?? 0));
+    const entries = Object.entries(state.members).map(([id, member]) => ({id, score: member.xp}));
+    const rank = rankedEntries(entries, context.client.authorId).findIndex(entry => entry.id === target.id) + 1;
+    const card = await compileEmbed(LevelsProgressEmbed, {...this.progressData(state, target.id, state.members[target.id]?.xp ?? 0),
+      rankLabel: rank ? `rank #${rank}` : 'unranked'});
     await context.replyPrivate({text: `${target.name}'s level progress.`, embedHtml:card.html, embedTree:card.tree});
   }
   @SlashCommand('levels set', 'Set a member’s total XP')

@@ -1,6 +1,5 @@
 .notice { position: relative; width: 560px; max-width: 100%; overflow: hidden; border: 1px solid #ffffff26; background-color: #10101070; background-image: linear-gradient(125deg, #ffffff12 0%, #ffffff03 65%, #ffffff08 100%); backdrop-filter: blur(18px); color: #fafafa; font-family: "Noto Sans", "Segoe UI", "Segoe UI Emoji", sans-serif; box-shadow: inset 0 1px 0 #ffffff26, inset 0 0 0 1px #ffffff05; }
 .cover { position: relative; overflow: hidden; background-color: #ffffff05; background-image: linear-gradient(115deg, #ffffff08 0%, #ffffff1f 55%, #ffffff03 100%); }
-.orbits { position: absolute; right: 0px; bottom: 0px; width: 560px; height: 160px; max-width: 100%; }
 .banner { position: absolute; width: 100%; height: 100%; object-fit: cover; color: transparent; font-size: 0px; opacity: 0.72; }
 .shade { position: absolute; inset: 0px; background-image: linear-gradient(180deg, #00000026 0%, #00000000 35%, #00000050 100%); }
 .brand { position: absolute; right: 28px; display: flex; align-items: center; gap: 10px; }
@@ -16,6 +15,3 @@ h2 { margin: 0px; max-height: 102px; overflow: hidden; font-weight: 650; letter-
 member-name { display: inline-block; max-width: 100%; vertical-align: middle; }
 p { margin: 12px 0px 0px; font-size: 14px; line-height: 23px; color: #ffffffc2; }
 .member-number { margin: 8px 0px 0px; font-size: 13px; line-height: 21px; color: #ffffffd9; }
-.closing { display: flex; align-items: center; gap: 10px; font-size: 11px; line-height: 18px; color: #ffffffcc; }
-.spark { font-size: 17px; color: #ffffffe6; }
-.line { flex-grow: 1; height: 1px; background-image: linear-gradient(90deg, #ffffff40 0%, #ffffff00 100%); }

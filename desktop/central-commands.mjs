@@ -1,7 +1,7 @@
 import {prepareCard,openCard} from './central-cards.mjs';
 import {prepareCommunityBanner} from './community-banner.mjs';
 import {interactions} from './command-interactions.mjs';
-import {starboard,levels,dailyStreak,stats,trials,morsReply,polls,welcomeLeave,cleanStreak,leaderboard} from '../.build/commands.js';
+import {newUser,starboard,levels,dailyStreak,stats,trials,morsReply,polls,welcomeLeave,cleanStreak,leaderboard} from '../.build/commands.js';
 import {moduleEnabled} from '../.build/modules/global-controls.js';
 import {isDeepStrictEqual} from 'node:util';
 import {createHash} from 'node:crypto';
@@ -99,11 +99,14 @@ function memberDirectory(client, root, signal) {
       const page=await client.roles.list(root,{signal}),access=await capabilities();
       if(page.revision!==access.communityRevision)throw Error('Role catalog is synchronizing.');
       return {kind:'roles',policy_revision:page.revision,highest_position:access.highestRolePosition,delegable_permissions:String(access.permissions),can_manage:!!(BigInt(access.permissions)&(1n<<19n)),
-        rows:Object.entries(page.roles).map(([key,role])=>{
+        rows:Object.entries(page.roles).filter(([key,role])=>!request.assignableOnly || (key.startsWith('role_') &&
+          role.position<access.highestRolePosition && (BigInt(access.permissions)&(1n<<20n))!==0n &&
+          (BigInt(role.permissions)&~BigInt(access.permissions))===0n)).map(([key,role])=>{
           const protectedRole=key==='protected:1'?'everyone':key==='protected:5'?'owner':key.startsWith('bot:')?'bot':null;
           return {id:protectedRole?key:moduleId(key,'role_'),kind:protectedRole??'custom',name:role.name,
             position:role.position,permissions:String(role.permissions),revision:String(role.revision),description:role.appearance.description,
-            color:role.appearance.color,icon_image:role.appearance.iconImage,mentionable:role.appearance.mentionable,display_separately:role.appearance.displaySeparately};
+            color:role.appearance.color,icon_image:role.appearance.iconImage,mentionable:role.appearance.mentionable,display_separately:role.appearance.displaySeparately,
+            ...(request.includeMembers && key.startsWith('role_')?{members:role.members.map(id=>moduleId(id,'pid_'))}:{})};
         })};
     }
     if(kind==='reorder_roles'){
@@ -136,11 +139,11 @@ function memberDirectory(client, root, signal) {
       return {kind:'saved',operation_id:request.operation_id,policy_revision:saved.revision};
     }
     if(kind!=='list_members'||filter?.state!=='active'||filter.role_id)throw Error('Unsupported member query.');
-    const page=await client.community.members({scopeId:root,after:cursor??''},{signal});
+    const page=await client.community.members({scopeId:root,after:cursor??'',...(request.joinDates?{details:true}:{})},{signal});
     const roles=filter.search?await client.roles.list(root,{signal}):null,access=roles?await capabilities():null;
     return {kind:'members',rows:page.items.map(member=>({
       id:moduleId(member.identityId,'pid_'),state:member.state,isBot:member.isBot,
-      display_name:member.profile?.displayName??member.identityId,
+      display_name:member.profile?.displayName??member.identityId,...(request.joinDates?{joinedAtMs:member.joinedAtMs}:{}),
       ...(roles?{can_assign_roles:!!(BigInt(access.permissions)&(1n<<20n)),assignments:Object.entries(roles.roles)
         .filter(([key,r])=>key.startsWith('role_')&&r.members.includes(member.identityId))
         .map(([key,r])=>({role_id:moduleId(key,'role_'),revision:String(roles.revision)}))}:{})
@@ -653,6 +656,8 @@ function communityClient(client,root,issuer,call,signal,replyPrivate){
 
 // A root notification invalidates the roster. Compare only complete pages at one revision.
 export async function consumeMemberChanges(client,root,botIdentity,issuer,signal){
+  // The role module schedules its own work independently of welcome notice delivery.
+  newUser.communityChanged(moduleId(root,'scope_'));
   if(!moduleEnabled('welcome-leave'))return;
   const file=pathToFileURL(path.join(process.env.MORSBOT_DATA_ROOT,'member-events',root+'.json'));
   const previous=await readJson(file);
@@ -695,6 +700,7 @@ export async function consumeMemberChanges(client,root,botIdentity,issuer,signal
 
 export async function startCommunitySchedules(client,root,botIdentity,issuer,signal,log){
   const adapter=communityClient(client,root,issuer,{kind:'scheduled',sourceScopeId:root,botIdentity},signal);
+  await newUser.start(adapter,{signal,log});
   for(const [name,module] of [['polls',polls],['daily-streak',dailyStreak],['clean-streak',cleanStreak],['leaderboard',leaderboard],['stats',stats],['trials',trials]]){
     if(moduleEnabled(name))await module.start(adapter,{signal,log});
   }

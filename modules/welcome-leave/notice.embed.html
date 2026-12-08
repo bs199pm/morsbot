@@ -1,21 +1,9 @@
 <div id="member-notice" class="notice" [presentation]="presentation">
   <div id="notice-cover" class="cover">
-    <div class="orbits" [attributes]="{'aria-hidden': 'true'}">
-    <svg viewBox="0 0 560 160" width="560" height="160" aria-label="Decorative orbit pattern">
-      <circle cx="440" cy="160" r="74" fill="none" stroke="#ffffff" stroke-opacity="0.2" />
-      <circle cx="440" cy="160" r="114" fill="none" stroke="#ffffff" stroke-opacity="0.15" />
-      <circle cx="440" cy="160" r="154" fill="none" stroke="#ffffff" stroke-opacity="0.1" />
-      <circle cx="440" cy="160" r="194" fill="none" stroke="#ffffff" stroke-opacity="0.08" />
-      <path d="M 440 28 L 443 37 L 452 40 L 443 43 L 440 52 L 437 43 L 428 40 L 437 37 Z" fill="#ffffff" />
-      <circle cx="337" cy="78" r="3" fill="#ffffff" />
-      <circle cx="500" cy="96" r="2" fill="#ffffff" />
-    </svg>
-    </div>
     <img class="banner" [image]="{asset: {kind: 'community_banner'}, alt: 'Community banner'}" [attributes]="{'aria-hidden': 'true'}" />
     <div class="shade" [attributes]="{'aria-hidden': 'true'}"></div>
     <div id="notice-brand" class="brand">
       <div class="community-mark">
-        <span [attributes]="{'aria-hidden': 'true'}">✦</span>
         <img class="community-icon" [image]="{asset: {kind: 'community_icon'}, alt: 'Community icon'}" [attributes]="{'aria-hidden': 'true'}" />
       </div>
       @if (communityName) {
@@ -40,10 +28,5 @@
     @if (leaving && duration) {
       <p class="member-number">You spent {{ duration }} in the community.</p>
     }
-    <div id="notice-closing" class="closing">
-      <span class="spark" [attributes]="{'aria-hidden': 'true'}">✦</span>
-      <span>{{ leaving ? 'Wishing you good things ahead.' : 'Make yourself at home.' }}</span>
-      <div class="line" [attributes]="{'aria-hidden': 'true'}"></div>
-    </div>
   </div>
 </div>

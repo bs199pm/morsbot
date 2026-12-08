@@ -15,6 +15,7 @@ export class LevelsProgressEmbed {
   memberId = '';
   level = 1;
   total = '0';
+  rankLabel = '';
   remaining = '83';
   percent = 0;
   maximum = false;

@@ -1,6 +1,6 @@
 ﻿<div class="level-card" [presentation]="presentation">
   <div class="content">
-    <span class="eyebrow">@if (announcement) {LEVEL UP} @else {LEVEL PROGRESS}</span>
+    @if (announcement) {<span class="eyebrow">LEVEL UP</span>}
     <div id="level-hero" class="hero">
       <div id="level-portrait" class="portrait">
         <div class="avatar-fallback" [attributes]="{'aria-hidden': 'true'}"><svg viewBox="0 0 80 80" width="80" height="80" aria-label="Profile silhouette">
@@ -12,7 +12,8 @@
       <div class="identity">
         <member-name class="member" [memberId]="memberId" />
         <h2 id="level-title" class="level-title">Level {{level}}</h2>
-        <span class="total">{{total}} total XP</span>
+        @if (rankLabel) {<span class="total">{{total}}xp - {{rankLabel}}</span>}
+        @else {<span class="total">{{total}} total XP</span>}
       </div>
     </div>
     @if (maximum) {
