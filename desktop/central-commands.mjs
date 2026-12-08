@@ -288,7 +288,7 @@ async function publishControls(client,signal,scopeId,operationId,objectRevision,
 function communityClient(client,root,issuer,call,signal,replyPrivate){
   const channelId=moduleId(call.sourceScopeId,'scope_'),started=performance.now();
   let synced=false;
-  const channelPage=async(cursor)=>{
+  const channelPage=async(cursor,noticeChannel)=>{
     const list=()=>client.channel.list({parentScopeId:root,after:Number(cursor??0)},{signal});
     let page=await list(),refreshed=false;
     for(const row of page.channels){
@@ -305,6 +305,10 @@ function communityClient(client,root,issuer,call,signal,replyPrivate){
     }
     if(refreshed)page=await list();
     if(page.hasMore && page.next<=Number(cursor??0))throw Error('Channel directory did not advance.');
+    // Keep the membership event queued until we can evaluate its destination's permissions.
+    if(noticeChannel && page.channels.some(row=>row.keyStatus!=='available' && moduleId(row.scopeId,'scope_')===noticeChannel)){
+      throw Error('Waiting for the member notice channel key.');
+    }
     return {pending:page.channels.some(row=>row.keyStatus!=='available'),channels:page.channels.filter(row=>row.keyStatus==='available').map(row=>({
       ...row,id:moduleId(row.scopeId,'scope_')
     })),nextCursor:page.hasMore?String(page.next):null};
@@ -444,7 +448,7 @@ function communityClient(client,root,issuer,call,signal,replyPrivate){
     const required=action==='send'?3n:131n;
     let cursor=null;
     do{
-      const page=await channelPage(cursor),channel=page.channels.find(row=>row.id===targetChannel);
+      const page=await channelPage(cursor,call.kind==='member-event'?targetChannel:undefined),channel=page.channels.find(row=>row.id===targetChannel);
       if(channel)return (BigInt(channel.permissions)&required)===required;
       cursor=page.nextCursor;
     }while(cursor);
