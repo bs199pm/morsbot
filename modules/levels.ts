@@ -158,7 +158,17 @@ export class LevelsModule {
   @SlashCommand('levels', 'Configure XP, excluded channels and level-up announcements')
   @RequiresPermissions('administrator')
   @Actions('sendEmbed', 'replyPrivate')
-  async manage(context: CommandContext) {await context.replyPrivate({text: 'Levels settings.', embedHtml: await this.card(context.client)});}
+  async manage(context: CommandContext) {
+    let embedHtml: string;
+    try {
+      embedHtml = await this.card(context.client);
+    } catch (error) {
+      if (!(error instanceof Error && 'status' in error && error.status === 403)) throw error;
+      await context.replyPrivate('Morsbot could not read the community channel list for Levels. Check its channel access and try /levels again.');
+      return;
+    }
+    await context.replyPrivate({text: 'Levels settings.', embedHtml});
+  }
 
   async update(context: InteractionContext) {
     await this.locked(context.client.communityId, async () => {

@@ -293,10 +293,15 @@ function communityClient(client,root,issuer,call,signal,replyPrivate){
     let page=await list(),refreshed=false;
     for(const row of page.channels){
       if(row.keyStatus==='available')continue;
-      if(row.keyStatus==='pending_client_grant' && (!issuer ||
-        !await requestChannelGrant(client,row.scopeId,issuer.issuerIdentity,issuer.issuerDevice,signal)))continue;
-      await client.message.sync(row.scopeId,{catchUp:true,signal});
-      refreshed=true;
+      try{
+        if(row.keyStatus==='pending_client_grant' && (!issuer ||
+          !await requestChannelGrant(client,row.scopeId,issuer.issuerIdentity,issuer.issuerDevice,signal)))continue;
+        await client.message.sync(row.scopeId,{catchUp:true,signal});
+        refreshed=true;
+      }catch(error){
+        // Access to this channel can change between listing and syncing it.
+        if(error.status!==403)throw error;
+      }
     }
     if(refreshed)page=await list();
     if(page.hasMore && page.next<=Number(cursor??0))throw Error('Channel directory did not advance.');

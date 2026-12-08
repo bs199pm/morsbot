@@ -40,4 +40,10 @@ export const requestedPermissions = Object.freeze([
     'useBotCommands',
     'interactWithBotEmbeds',
     'renderLinks',
+    'manageChannelRetention',
+    'openChannel',
+    'useCallReactions',
+    'useSoundboard',
+    'bypassChannelSlowmode',
+    'viewCallRoster',
 ]);
