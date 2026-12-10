@@ -65,7 +65,7 @@
     "typescript": "5.9.3"
   },
   "dependencies": {
-    "@pulchra/standard-library": "file:vendor/pulchra-standard-library-0.2.254.tgz",
+    "@pulchra/standard-library": "file:vendor/pulchra-standard-library-0.2.255.tgz",
     "chart.js": "4.6.1",
     "chess.js": "1.4.0",
     "electron-updater": "6.8.11",
