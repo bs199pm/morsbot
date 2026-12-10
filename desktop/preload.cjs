@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('morsbot', {
   rolesImport:() => call('rolesImport'), rolesExport:text => call('rolesExport',text),
   modules:value => call('modules', value), preferences:value => call('preferences', value), reset:confirmation => call('reset', confirmation),
   openData:() => call('openData'),
+  serverAction:value => call('serverAction',value),
   logPage:before => call('logPage',before),
   deleteLogs:() => call('deleteLogs'),
   exportLogs:query => call('exportLogs',query),

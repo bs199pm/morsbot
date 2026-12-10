@@ -91,6 +91,7 @@ else {
       await controller.reset(value);await ai.init();ai.update();
     },
     openData:() => shell.openPath(directory),
+    serverAction:value => controller.serverAction(value),
     logPage:before => controller.logPage(before),
     deleteLogs:() => controller.deleteLogs(),
     exportLogs:async query => {

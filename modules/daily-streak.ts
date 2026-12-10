@@ -10,6 +10,7 @@ import {DailyStreakSettingsEmbed} from './daily-streak/settings.embed.js';
 import {DailyStreakLossEmbed} from './daily-streak/loss.embed.js';
 
 const DAY = 86400000;
+const lossDate = new Intl.DateTimeFormat('en-US', {month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'});
 const validId = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v) && !/^0+$/.test(v);
 const digest = async (value: unknown) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(value)))), b => b.toString(16).padStart(2, '0')).join('');
 type Member = {current: number; best: number; paused: boolean; active: number[]; protectedDay: number};
@@ -71,7 +72,7 @@ export class DailyStreakModule {
         else if (!member.paused && member.protectedDay !== state.day && member.current > 0) {
           if (state.recordOnly ? member.current > member.best : member.current > state.lossThreshold) {
             state.pending.push({channelId: state.channelId,
-              html: await renderEmbed(DailyStreakLossEmbed, {memberId: id, days: member.current}),
+              html: await renderEmbed(DailyStreakLossEmbed, {memberId: id, days: member.current, date: lossDate.format(state.day * DAY)}),
               operationId: await digest(['daily-streak', client.communityId, id, state.day, member.current])});
           }
           member.best = Math.max(member.best, member.current);
@@ -101,7 +102,7 @@ export class DailyStreakModule {
       if (context.options.step === 'preview') {
         const state = await this.read(context.client), member = state.members[context.userId];
         await context.replyPrivate({embedHtml: await renderEmbed(DailyStreakLossEmbed, {
-          memberId: context.userId, days: Math.max(member?.current ?? 0, (member?.best ?? 0) + 1, 7)})});
+          memberId: context.userId, date: lossDate.format(this.now()), days: Math.max(member?.current ?? 0, (member?.best ?? 0) + 1, 7)})});
         return;
       }
       if (context.options.step !== 'save') return;

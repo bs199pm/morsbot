@@ -8,6 +8,7 @@ import {randomUUID} from 'node:crypto';
 import {newRequestId} from '@pulchra/standard-library';
 import {connectBotAccount, startBotHost} from './central-account.mjs';
 import {botLaunchSettings} from './central-launch.mjs';
+import {serverOrigin, serverDirectory, checkServer, trustedRoute} from './server-routes.mjs';
 import {createInterface} from 'node:readline';
 import {CommunityHistory} from './history.mjs';
 import {LogStore} from './log-store.mjs';
@@ -15,7 +16,7 @@ import {queryLogs,logsCSV} from './ui/log-query.mjs';
 import {createLogRecord, isLogRecord, errorDetails} from '@pulchra/standard-library/logging';
 import manifest from '../package.json' with {type:'json'};
 import {readProfile, validateProfile} from './profile.mjs';
-import {removeVaultCredentials} from './vault-credentials.mjs';
+import {removeAllVaultCredentials} from './vault-credentials.mjs';
 
 const defaults = () => ({autoStart:false, communities:[], pendingCommunities:[]});
 const read = async (file, fallback) => {
@@ -43,8 +44,16 @@ export class Controller extends EventEmitter {
     this.logSequence += this.logs.length;
     this.controls = readControls(path.join(this.config,'global-controls.json'));
     this.settings = {...defaults(), ...await read(path.join(this.directory, 'preferences.json'), {})};
-    const config=await read(process.env.MORSBOT_HOST_CONFIG || path.join(this.account,'central-v2','host.json'),{});
-    this.boundServer=config.default_server_url || process.env.PULCHRA_SERVER_URL || null;
+    const config=await read(process.env.MORSBOT_HOST_CONFIG || path.join(this.directory,'account','central-v2','host.json'),{});
+    this.routeCache=path.join(this.directory,'account','routes');
+    if (!this.settings.servers) {
+      const origin=config.default_server_url || this.settings.serverUrl || process.env.PULCHRA_SERVER_URL;
+      this.settings.serverUrl=origin || '';
+      this.settings.legacyServer=origin || null;
+      this.settings.servers=origin ? [{url:origin,name:'Server 1'}] : [];
+    }
+    this.serverStatuses={};
+    this.account=this.accountFor(this.settings.accountOrigin || this.settings.legacyServer);
     this.botProfile = await readProfile(this.config, this.runtime);
     for (const [dir, name] of [['community-builder','setup'], ['roles','reaction_roles'], ['morsreply','ai']]) {
       await mkdir(path.join(this.config, dir), {recursive:true});
@@ -57,7 +66,7 @@ export class Controller extends EventEmitter {
     pendingCommunity:this.pendingCommunity ? {...this.pendingCommunity} : null,
     queuedCommands:[...this.queueEntries.values()].flatMap(entries=>[...entries.values()]).sort((a,b)=>(a.requestedAt??Infinity)-(b.requestedAt??Infinity)),
     queueDetailsAvailable:this.queueEntries.size>0,
-    serverUrl:this.boundServer || this.settings.serverUrl,serverBound:!!this.boundServer,autoStart:this.settings.autoStart, profile:this.botProfile, controls:this.controls, moduleCatalog:allCommands.map(({name,module,description})=>({name,module,description})),
+    serverUrl:this.settings.serverUrl,servers:this.settings.servers,serverStatuses:this.serverStatuses,externalServer:!!process.env.MORSBOT_HOST_CONFIG,autoStart:this.settings.autoStart, profile:this.botProfile, controls:this.controls, moduleCatalog:allCommands.map(({name,module,description})=>({name,module,description})),
     communities:this.settings.communities.map(c => ({...c, online:this.active.has(c.id), history:this.history.snapshot(c.id)})),
     pendingCommunities:this.settings.pendingCommunities.map(c=>({...c,pending:true,status:'Awaiting approval'})),
     moduleMetrics:Object.fromEntries([...new Set(allCommands.map(c=>c.module))].map(id=>[id,this.history.commandSummary(`module:${id}`)])),
@@ -168,12 +177,58 @@ export class Controller extends EventEmitter {
   async preferences(value) {
     if(this.busy) throw new Error('Wait for the current operation to finish.');
     if(typeof value?.autoStart !== 'boolean') throw new Error('Invalid preferences.');
-    if(value.serverUrl && !this.boundServer){
-      const server=new URL(value.serverUrl);
-      if(server.protocol!=='https:' || server.username || server.password || server.search || server.hash || server.pathname!=='/')throw Error('Enter an HTTPS server address.');
-      this.settings.serverUrl=server.origin;
-    }
     this.settings.autoStart = value.autoStart; await this.save(); this.update();
+  }
+  accountFor(origin) {
+    const root=origin ? serverDirectory(this.directory,{legacy:this.settings.legacyServer},origin) : this.directory;
+    return path.join(root,'account');
+  }
+  async serverAction({kind,url,previous,name}) {
+    if(this.busy) throw Error('Wait for the current operation to finish.');
+    this.busy=true; this.update();
+    try {
+      const settings=this.settings;
+      const probe=async origin=>this.serverStatuses[origin]=await checkServer(this.routeCache,{},origin,fetch);
+      if(kind==='refresh'){
+        await Promise.all(settings.servers.map(server=>probe(server.url))); return;
+      }
+      if(process.env.MORSBOT_HOST_CONFIG) throw Error('The account server is managed by the external host configuration.');
+      const origin=serverOrigin(url);
+      const index=settings.servers.findIndex(server=>server.url===(previous || origin));
+      let selected=settings.serverUrl;
+      const servers=[...settings.servers];
+      if(kind==='save'){
+        if(typeof name!=='string' || !name.trim() || name.trim().length>80) throw Error('Enter a nickname of up to 80 characters.');
+        if(previous && index<0) throw Error('Server no longer exists.');
+        if(servers.some(s=>s.url===origin && s.url!==previous)) throw Error('That server address is already saved.');
+        servers.splice(previous ? index : servers.length,previous ? 1 : 0,{url:origin,name:name.trim()});
+        if(!selected || selected===previous) selected=origin;
+      }else{
+        if(index<0) throw Error('Server no longer exists.');
+        if(kind==='use') selected=origin;
+        else if(kind==='delete'){
+          servers.splice(index,1);
+          if(selected===origin) selected=servers[0]?.url || '';
+        }else throw Error('Unknown server action.');
+      }
+      if(selected!==settings.serverUrl && this.child) throw Error('Stop the bot before changing its active server.');
+      if(selected!==settings.serverUrl && selected) await probe(selected);
+      if(selected!==settings.serverUrl) this.selectAccount(selected ? (await trustedRoute(this.routeCache,{},selected))?.origin || selected : null);
+      settings.servers=servers; settings.serverUrl=selected;
+      await this.save();
+    } finally {this.busy=false;this.update();}
+  }
+  selectAccount(origin) {
+    const settings=this.settings;
+    const old=Object.hasOwn(settings,'accountOrigin') ? settings.accountOrigin : settings.legacyServer;
+    if(origin!==old){
+      settings.memberships ||= {};
+      if(old) settings.memberships[old]={communities:settings.communities,pendingCommunities:settings.pendingCommunities};
+      settings.communities=settings.memberships[origin]?.communities || [];
+      settings.pendingCommunities=settings.memberships[origin]?.pendingCommunities || [];
+    }
+    settings.accountOrigin=origin;
+    this.account=this.accountFor(origin);
   }
   async profile(value) {
     const profile = await validateProfile(value);
@@ -330,10 +385,12 @@ export class Controller extends EventEmitter {
     finally {clearTimeout(timer); await this.exitCleanup; await this.history.flush();}
   }
   async centralSettings() {
-    const settings=await botLaunchSettings({directory:this.account, config:process.env.MORSBOT_HOST_CONFIG,
-      binary:process.env.PULCHRA_V2_BINARY || path.join(this.runtime,'bin','pulchra-host-v2.exe'), scopeIds:[],serverUrl:this.boundServer || this.settings.serverUrl || process.env.PULCHRA_SERVER_URL});
-    this.boundServer ||= this.settings.serverUrl;
-    return settings;
+    const url=this.settings.serverUrl;
+    if(!url && !process.env.MORSBOT_HOST_CONFIG) throw Error('Choose a server in Preferences before starting Morsbot.');
+    const route=url && !process.env.MORSBOT_HOST_CONFIG && await trustedRoute(this.routeCache,{},url);
+    this.selectAccount(route?.origin || url);
+    return botLaunchSettings({directory:this.account,config:process.env.MORSBOT_HOST_CONFIG,route,
+      binary:process.env.PULCHRA_V2_BINARY || path.join(this.runtime,'bin','pulchra-host-v2.exe'),scopeIds:[],serverUrl:url});
   }
   async removeCommunity(id) {
     if(this.busy) throw new Error('Wait for the current operation to finish.');
@@ -364,8 +421,8 @@ export class Controller extends EventEmitter {
     if(this.child || this.busy) throw new Error('Stop Morsbot before resetting.');
     this.busy = true; this.update();
     try {
-    await removeVaultCredentials(this.directory);
-    for(const name of ['account', 'config']) {
+    await removeAllVaultCredentials(this.directory);
+    for(const name of ['account', 'config','servers']) {
       const target = path.join(this.directory, name);
       const info = await lstat(target).catch(error => {if(error.code !== 'ENOENT') throw error;});
       if(info?.isSymbolicLink()) throw new Error('Reset refuses linked data folders.');
@@ -374,7 +431,7 @@ export class Controller extends EventEmitter {
     await this.history.clear();
     this.logStore.clear();
     this.queueDepths.clear();this.queueEntries.clear();
-    this.boundServer=null; this.controls = {disabledModules:[],disabledCommands:[]}; this.settings = defaults(); this.logs = []; this.active.clear(); this.phase = 'Stopped';
+    this.controls = {disabledModules:[],disabledCommands:[]}; this.settings = defaults(); this.logs = []; this.active.clear(); this.phase = 'Stopped';
     await this.save(); await this.init(); this.update();
     } finally {this.busy = false; this.update();}
   }

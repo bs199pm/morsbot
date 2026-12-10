@@ -1,5 +1,5 @@
 import {createHash, randomBytes, randomUUID} from 'node:crypto';
-import {link, mkdir, readFile, unlink, writeFile} from 'node:fs/promises';
+import {link, mkdir, readFile, rename, unlink, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 
@@ -41,14 +41,23 @@ export async function configureManagedHost(root, serverUrl) {
   try { await readFile(config); return config; } catch(error) { if(error.code!=='ENOENT')throw error; }
   if(!serverUrl)throw Error('Choose a server in Preferences before starting Morsbot.');
   await createOnce(config,JSON.stringify({bind:'127.0.0.1:0',data_dir:path.join(root,'vault'),local_token_stdin:true,
-    default_server_url:serverUrl}));
+    default_server_url:serverUrl,allow_loopback_server_http:new URL(serverUrl).protocol==='http:'}));
   return config;
 }
 
-export async function botLaunchSettings({directory,binary,config,scopeIds,serverUrl}) {
+export async function botLaunchSettings({directory,binary,config,scopeIds,serverUrl,route}) {
   const root = path.resolve(directory,'central-v2');
   await mkdir(root,{recursive:true});
-  if (!config) config = await configureManagedHost(root, serverUrl);
+  if (!config) {
+    config = await configureManagedHost(root, route?.origin || serverUrl);
+    if(route){
+      const base=JSON.parse(await readFile(config,'utf8'));
+      config=path.join(root,'route-host.json');
+      await writeFile(config+'.tmp',JSON.stringify({...base,default_server_url:route.origin,server_transport_url:serverUrl,
+        server_ca_certificate:route.certificate ?? base.server_ca_certificate}),{mode:0o600});
+      await rename(config+'.tmp',config);
+    }
+  }
   const file = path.join(root,'credential.dpapi');
   let protectedBytes;
   try {protectedBytes = await readFile(file);} catch (error) {

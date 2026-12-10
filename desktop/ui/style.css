@@ -72,3 +72,4 @@ main.logs-page{height:100dvh;display:flex;flex-direction:column;min-width:0;over
 .log-group-output{display:flex;align-items:center;gap:8px;min-width:0}.log-group-output .log-details-trigger{min-width:0;flex:1}
 .log-group-expand{flex:none;padding:0 5px;background:#292929;border-color:#444;font:11px/1.7 'Segoe UI',sans-serif}
 .log-child .log-output{padding-left:28px!important;border-left:2px solid #444}.log-child{background:#181818}
+.server-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem}.server-actions select,.server-actions input{flex:1;min-width:10rem}.server-actions button{padding:.4rem .65rem}#server-form{display:grid;gap:.65rem}#server-error{color:#ff9494}#server-hint:empty{display:none}

@@ -6,7 +6,6 @@ p {margin:0px;}
 .toggle {display:flex;align-items:center;gap:8px;min-height:24px;}
 .muted {color:#b8afc8;font-size:12px;}
 .actions {display:flex;flex-wrap:wrap;gap:10px;}
-.eyebrow {color:#f5cd71;font-size:11px;letter-spacing:2px;}
 .winner-row {display:flex;align-items:center;gap:14px;min-width:0px;}
 .portrait {position:relative;width:64px;height:64px;flex:0 0 64px;border-radius:50%;overflow:hidden;background-color:#bf9ef115;}
 .avatar-fallback {position:absolute;inset:0px;opacity:0.75;}

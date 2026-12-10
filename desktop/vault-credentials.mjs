@@ -39,7 +39,17 @@ export async function removeVaultCredentials(directory,{orphanedOnly=false}={}){
   }
 }
 
+export async function removeAllVaultCredentials(directory){
+  await removeVaultCredentials(directory);
+  const servers=path.join(directory,'servers');
+  if((await lstat(servers).catch(error=>{if(error.code!=='ENOENT')throw error;}))?.isSymbolicLink()) throw Error('Reset refuses linked data folders.');
+  for(const entry of await readdir(servers,{withFileTypes:true}).catch(error=>{if(error.code!=='ENOENT')throw error;return [];})){
+    if(entry.isSymbolicLink()) throw Error('Reset refuses linked data folders.');
+    if(entry.isDirectory()) await removeVaultCredentials(path.join(servers,entry.name));
+  }
+}
+
 if(process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   if(process.argv.length!==3)throw Error('Supply the Morsbot data directory.');
-  await removeVaultCredentials(process.argv[2]);
+  await removeAllVaultCredentials(process.argv[2]);
 }

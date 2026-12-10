@@ -294,8 +294,7 @@ function renderMetrics(metrics) {
 
 }
 function render(state) {
-  $('account-server').disabled=!!state.serverBound;
-  if(state.serverBound)$('account-server').value=state.serverUrl || '';
+  renderServers(state);
   current = state;
   $('ai-model-path').textContent=state.ai?.modelPath || 'No model selected';
   $('ai-status').textContent=state.ai?.switching ? 'Switching model...' : state.ai?.status || '';
@@ -359,7 +358,59 @@ $('confirm-remove').onclick = () => action(async () => {
   catch(error) {$('remove-dialog').close(); throw error;}
   finally {$('confirm-remove').disabled = false;}
 }, 'Community removed. Start the bot to reconnect to remaining communities.');
-$('preferences-form').onsubmit = event => {event.preventDefault(); void action(() => api.preferences({serverUrl:$('account-server').value,autoStart:$('auto-start').checked}), 'Preferences saved.');};
+let serverSignature, editingServer;
+function renderServers(state) {
+  const picker=$('account-server'), servers=state.servers || [];
+  const signature=JSON.stringify([servers,state.serverUrl,state.serverStatuses]);
+  if(signature!==serverSignature){
+    serverSignature=signature;
+    picker.replaceChildren(...servers.map(server=>new Option(server.name+(state.serverStatuses[server.url] ? ' - '+state.serverStatuses[server.url] : ''),server.url)));
+    if(!servers.length) picker.add(new Option('Add a server',''));
+  }
+  picker.value=state.serverUrl || '';
+  picker.disabled=state.running || state.busy || state.externalServer || !servers.length;
+  $('server-edit').disabled=state.busy || state.externalServer || !servers.length;
+  $('server-delete').disabled=picker.disabled;
+  $('server-refresh').disabled=state.busy || !servers.length;
+  $('server-add').disabled=state.busy || state.externalServer;
+  $('server-hint').textContent=state.externalServer ? 'Configured by the external host.' : state.running ? 'Stop the bot to switch servers.' : '';
+}
+$('account-server').onchange=()=>{const url=$('account-server').value;void action(async()=>{try{await api.serverAction({kind:'use',url});}finally{render(await api.state());}});};
+$('server-refresh').onclick=()=>action(()=>api.serverAction({kind:'refresh'}));
+function serverEditor(edit){
+  const server=edit && current.servers.find(s=>s.url===current.serverUrl);
+  editingServer=server?.url;
+  $('server-title').textContent=edit?'Edit server':'Add server';
+  $('server-url').value=server?.url || '';
+  $('server-url').type='password';
+  $('server-url').readOnly=!!server && current.running;
+  $('server-reveal').textContent='Show';
+  $('server-reveal').setAttribute('aria-label','Show server URL');
+  $('server-name').value=server?.name || '';
+  message('server-error','');
+  $('server-dialog').showModal();
+}
+$('server-reveal').onclick=()=>{
+  const input=$('server-url'), show=input.type==='password';
+  input.type=show?'url':'password';
+  $('server-reveal').textContent=show?'Hide':'Show';
+  $('server-reveal').setAttribute('aria-label',(show?'Hide':'Show')+' server URL');
+};
+$('server-add').onclick=()=>serverEditor(false);
+$('server-edit').onclick=()=>serverEditor(true);
+$('server-cancel').onclick=()=>$('server-dialog').close();
+$('server-form').onsubmit=async event=>{
+  event.preventDefault();
+  try{await api.serverAction({kind:'save',previous:editingServer,url:$('server-url').value,name:$('server-name').value});$('server-dialog').close();}
+  catch(error){message('server-error',error.message);}
+};
+$('server-delete').onclick=()=>{
+  $('server-delete-name').textContent=current.servers.find(s=>s.url===current.serverUrl)?.name || '';
+  $('server-delete-dialog').showModal();
+};
+$('server-keep').onclick=()=>$('server-delete-dialog').close();
+$('server-confirm-delete').onclick=()=>action(async()=>{const url=current.serverUrl;$('server-delete-dialog').close();await api.serverAction({kind:'delete',url});});
+$('preferences-form').onsubmit = event => {event.preventDefault(); void action(() => api.preferences({autoStart:$('auto-start').checked}), 'Preferences saved.');};
 function renderBuilderState() {
   $('builder-fields').disabled = !builderLoaded || builderWorking || !!current?.busy;
   $('builder-draft').textContent = builderWorking ? 'Working…' : builderDirty ? 'Unsaved changes' : 'Saved';
@@ -506,7 +557,7 @@ $('reset').onclick = () => {$('confirmation').value = ''; $('reset-dialog').show
 $('cancel-reset').onclick = () => $('reset-dialog').close();
 $('confirm-reset').onclick = () => action(async () => {await api.reset($('confirmation').value); profileDirty = false; builderLoaded = false; builderDirty = false; rolesLoaded = false; rolesDirty = false; aiLoaded = false; aiDirty = false; $('ai-system-prompt').value = ''; $('roles-json').value = ''; $('profile-picture').value = ''; render(current); $('reset-dialog').close(); $('auto-start').checked = false;}, 'Reset complete. Add an invite to start fresh.');
 api.subscribe(render);
-void action(async () => {const state = await api.state(); $('account-server').value=state.serverUrl || ''; $('account-server').disabled=state.serverBound; $('auto-start').checked = state.autoStart; render(state);});
+void action(async () => {const state = await api.state(); $('auto-start').checked = state.autoStart; render(state);});
 
 setInterval(() => {void api.state().then(render).catch(() => {});}, 60000);
 
