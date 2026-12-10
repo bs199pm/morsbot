@@ -81,7 +81,10 @@ export class PermissionSync {
   async run(write: boolean, progress?: (changed: boolean, index: number) => void | Promise<void>,
     observe?: (index: number, checks: boolean[]) => void) {
     const targets = this.targets();
-    if (write && targets.some(target => !target.scope)) throw new Error('Permission target missing. Sync categories and channels first.');
+    if (write) {
+      const missing = targets.find(target => !target.scope);
+      if (missing) throw new Error(`Morsbot cannot find or view “${missing.label}”. Check that it exists and that Morsbot has View channels there before syncing permissions.`);
+    }
     const subjects = await this.subjects(targets);
     let matched = 0;
     // Finish grants before a configured visibility denial can remove our access.
