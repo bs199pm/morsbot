@@ -1,7 +1,7 @@
 import {permissionMask, type PermissionName} from '@pulchra/standard-library/commands';
 
 export type PermissionSpec = {role?: string; memberId?: string; allow: string; deny: string};
-export type ChannelSpec = {imageURL?: string; description?: string; mentionColor?: string; anon?: boolean; nsfw?: boolean; nsfwMessage?: string; vc?: boolean; permissions?: PermissionSpec[]};
+export type ChannelSpec = {retentionDays?: number | null; imageURL?: string; description?: string; mentionColor?: string; anon?: boolean; nsfw?: boolean; nsfwMessage?: string; vc?: boolean; permissions?: PermissionSpec[]};
 export type CommunitySpec = {themeColor?: string; name?: string; description?: string; imageURL?: string; backgroundImageURL?: string};
 // Parsed roles carry the native mask; setup.json supplies an array of permission names.
 export type RoleSpec = {name: string; imageURL?: string; description?: string; color?: string; permissions?: string; mentionable?: boolean; displaySeparately?: boolean};
@@ -72,12 +72,16 @@ export function parseSetup(value: unknown): Setup {
       if (channelNames.has(channel)) throw new Error(`Duplicate channel name: ${channel}. Use distinct names so sync can identify channels to move.`);
       channelNames.add(channel);
       if (!record(settings)) throw new Error(`${channel} must contain settings.`);
-      const {permissions, ...options} = settings;
+      const {permissions, retentionDays, ...options} = settings;
+      if (retentionDays !== undefined && retentionDays !== null &&
+        (typeof retentionDays !== 'number' || !Number.isInteger(retentionDays) || retentionDays < 1 || retentionDays > 36500)) {
+        throw new Error(`${channel}.retentionDays must be null or a whole number from 1 to 36500.`);
+      }
       fields(options, {imageURL: 4096, description: 4096, nsfwMessage: 4096, mentionColor: 7}, ['anon', 'nsfw', 'vc'], channel);
       if (typeof settings.mentionColor === 'string' && settings.mentionColor.trim() && !/^#[a-f0-9]{6}$/i.test(settings.mentionColor)) throw new Error(`${channel}.mentionColor must be #RRGGBB.`);
       if (typeof settings.nsfwMessage === 'string' && (bytes(settings.nsfwMessage) > 4000 || [...settings.nsfwMessage].length > 1000)) throw new Error(`${channel}.nsfwMessage exceeds 1000 characters or 4000 bytes.`);
       const overrides = parsePermissions(permissions, channel);
-      return {name: channel, settings: {...options, ...(overrides === undefined ? {} : {permissions: overrides})} as ChannelSpec};
+      return {name: channel, settings: {...options, ...(retentionDays === undefined ? {} : {retentionDays}), ...(overrides === undefined ? {} : {permissions: overrides})} as ChannelSpec};
     })};
   });
   const roles = value.roles ?? [];

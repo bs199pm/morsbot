@@ -52,6 +52,8 @@ export interface CommandClient {
   };
   readonly channel: {
     settings(operation: Record<string, unknown>): Promise<unknown>;
+    retention(channelId: string): Promise<{days: number | null; scopeRevision: string; canManage: boolean}>;
+    setRetention(channelId: string, revision: number, days: number | null): Promise<unknown>;
     anonymousChannels(operation: Record<string, unknown>): Promise<unknown>;
     listCommunity(cursor?: string | null): Promise<{channels: {id: string; name: string}[]; nextCursor: string | null}>;
   };

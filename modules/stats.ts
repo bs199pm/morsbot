@@ -227,7 +227,7 @@ export class StatsModule {
     } while (cursor);
     return rows;
   }
-  private async denyMessages(client: CommandClient, channelId: string, target: RoleTarget) {
+  private async restrictStatsChannel(client: CommandClient, channelId: string, target: RoleTarget) {
     const current = await client.permission.admin({kind: 'read_overwrites', scope: {kind: 'channel', id: channelId}, target, cursor: null, limit: 100}) as {
       kind: string; scope: {kind: string; id: string}; scope_revision: string; policy_revision: string; synced: boolean;
       category: {revision: string} | null; can_manage: boolean; next_cursor: string | null;
@@ -237,10 +237,11 @@ export class StatsModule {
       !Array.isArray(current.rows) || current.rows.length > 1 || current.next_cursor ||
       current.rows.some(row => row.target?.kind !== target.kind || row.target.id !== target.id ||
         !/^\d+$/.test(row.value?.allow) || !/^\d+$/.test(row.value?.deny))) throw new Error('Stats channel permissions unavailable.');
-    const existing = current.rows[0], send = BigInt(permissionMask(['sendMessages']));
-    const value = {allow: String(BigInt(existing?.value.allow ?? '0') & ~send), deny: String(BigInt(existing?.value.deny ?? '0') | send)};
+    const existing = current.rows[0];
+    const blocked = BigInt(permissionMask(['openChannel', 'sendMessages']));
+    const value = {allow: String(BigInt(existing?.value.allow ?? '0') & ~blocked), deny: String(BigInt(existing?.value.deny ?? '0') | blocked)};
     if (!current.synced && existing?.value.allow === value.allow && existing.value.deny === value.deny) return;
-    if (!current.can_manage) throw new Error('Stats needs Manage channel overrides to make its channels read-only.');
+    if (!current.can_manage) throw new Error('Stats needs Manage channel overrides to block opening and sending in its channels.');
     const result = await client.permission.admin({kind: 'set_overwrite', operation_id: randomId(), expected_policy_revision: current.policy_revision,
       scope_id: channelId, expected_scope_revision: current.scope_revision, expected_category_revision: current.synced ? current.category?.revision ?? null : null,
       target, expected_overwrite_revision: existing?.revision ?? null, value}) as {kind: string};
@@ -294,7 +295,7 @@ export class StatsModule {
           calling_enabled: false, nsfw_message: current.nsfw_message, mention_color: current.mention_color}) as {kind: string};
         if (result.kind !== 'saved') throw new Error('Stats channel settings were not confirmed.');
       }
-      await this.denyMessages(client, slot!.id, target);
+      await this.restrictStatsChannel(client, slot!.id, target);
     }
   }
   async tick(client: CommandClient) {

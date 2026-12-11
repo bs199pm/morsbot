@@ -141,6 +141,9 @@ export class CommunitySync {
                 checks.push(!!row && (key === 'mentionColor' ? String(expected).toLowerCase() : expected) === actual);
               }
             }
+            if (channel.settings.retentionDays !== undefined) {
+              checks.push(!!row && (await this.client.channel.retention(row.channel_id)).days === channel.settings.retentionDays);
+            }
             if (channel.settings.anon) checks.push(!!row && !!anonymous.get(row.channel_id));
             if (image) {
               try {
@@ -363,11 +366,20 @@ export class CommunitySync {
         row.revision = receipt.revision;
       }
       const settingsEdited = await this.channelSettings(row, channel.settings, settings.get(row.channel_id));
+      let retentionEdited = false;
+      if (channel.settings.retentionDays !== undefined) {
+        const policy = await this.client.channel.retention(row.channel_id);
+        if (policy.days !== channel.settings.retentionDays) {
+          if (!policy.canManage) throw new Error(`Manage channel retention permission is required for ${channel.name}.`);
+          await this.client.channel.setRetention(row.channel_id, Number(policy.scopeRevision), channel.settings.retentionDays);
+          retentionEdited = true;
+        }
+      }
       if (!created) {
-        if (moved || enable || settingsEdited) this.updated++; else this.unchanged++;
+        if (moved || enable || settingsEdited || retentionEdited) this.updated++; else this.unchanged++;
       }
       this.processed++;
-      if (created || moved || enable || settingsEdited) logChange(created ? 'Created' : 'Updated','channel',channel.name);
+      if (created || moved || enable || settingsEdited || retentionEdited) logChange(created ? 'Created' : 'Updated','channel',channel.name);
       await this.confirmed('channels', channel.name);
     }
   }

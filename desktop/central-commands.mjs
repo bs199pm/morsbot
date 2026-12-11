@@ -291,6 +291,10 @@ async function publishControls(client,signal,scopeId,operationId,objectRevision,
 function communityClient(client,root,issuer,call,signal,replyPrivate){
   const channelId=moduleId(call.sourceScopeId,'scope_'),started=performance.now();
   let synced=false;
+  const channelScope=id=>{
+    if(!/^channel05_[a-f0-9]{64}$/.test(id))throw Error('Invalid channel ID.');
+    return encodedId('scope_',Buffer.from(id.slice(10),'hex'));
+  };
   const channelPage=async(cursor,noticeChannel)=>{
     const list=()=>client.channel.list({parentScopeId:root,after:Number(cursor??0)},{signal});
     let page=await list(),refreshed=false;
@@ -495,10 +499,18 @@ function communityClient(client,root,issuer,call,signal,replyPrivate){
       const page=await client[kind].read(root,after??'',{signal});
       return {rows:page.items,next:page.next??null};
     }},
-    channel:{listCommunity:channelPage,settings,anonymousChannels:async request=>{
+    channel:{listCommunity:channelPage,settings,
+      retention:async id=>{
+        const scopeId=channelScope(id);
+        await client.message.sync(scopeId,{catchUp:true,signal});
+        const policy=await client.channel.retention(scopeId,{signal});
+        if(policy.days===undefined)throw Error('Incomplete channel retention policy.');
+        return policy;
+      },
+      setRetention:(id,revision,days)=>client.channel.setRetention({scopeId:channelScope(id),requestId:newRequestId(),revision,days},{signal}),
+      anonymousChannels:async request=>{
       const mode=async id=>{
-        if(!/^channel05_[a-f0-9]{64}$/.test(id))throw Error('Invalid channel ID.');
-        const scopeId=encodedId('scope_',Buffer.from(id.slice(10),'hex'));
+        const scopeId=channelScope(id);
         const current=await client.channel.postingMode(scopeId,{signal});
         return {scopeId,current};
       };
