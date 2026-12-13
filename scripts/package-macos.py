@@ -241,6 +241,7 @@ def build(version):
             subprocess.run(['ssh','-T','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes',host,command],stdin=data,check=True)
         (stage/name).replace(out/name)
         (stage/feed).replace(out/feed)
+    subprocess.run([sys.executable,'-B',ROOT.parent/'packaging/macos-desktop/dmg.py',out/name],check=True)
     print('Verified',out/name)
 
 if __name__=='__main__':

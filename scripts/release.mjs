@@ -77,7 +77,7 @@ export async function describeAssets(directory, names) {
 }
 function releaseAssets(version) {
   const installer = `Morsbot-${version}-Windows-x64-Setup.exe`;
-  return [installer, installer+'.blockmap', 'latest.yml', `Morsbot-${version}-macOS-arm64.zip`, 'morsbot-mac.json',`Morsbot-${version}-Linux-x64.AppImage`,'latest-linux.yml'];
+  return [installer, installer+'.blockmap', 'latest.yml', `Morsbot-${version}-macOS-arm64.zip`, 'morsbot-mac.json',`Morsbot-${version}-Linux-x64.AppImage`,'latest-linux.yml',`Morsbot-${version}-macOS-arm64.dmg`,`Morsbot-${version}-Linux-x64.deb`];
 }
 
 export async function publishBuild(directory, manifest, github = {gh, inventory, pause:delay}) {
@@ -93,6 +93,7 @@ export async function publishBuild(directory, manifest, github = {gh, inventory,
   if (await readFile(path.join(directory,'SHA256SUMS'),'utf8') !== sums) throw new Error('Release checksums changed.');
   assets.push(...metadata, ...await describeAssets(directory,['SHA256SUMS']));
   const tag = `v${manifest.version}`;
+  const download = `https://github.com/${repository}/releases/download/${tag}/Morsbot-${manifest.version}-`;
   async function settled(read, ready) {
     for (let attempt=0; attempt<6; attempt++) {
       const value = read();
@@ -106,7 +107,13 @@ export async function publishBuild(directory, manifest, github = {gh, inventory,
     && JSON.parse(github.gh('api',`repos/${repository}/commits/${tag}`)).sha !== manifest.sourceRevision)
     throw new Error('Existing tag differs from source.');
   if (!release) github.gh('release','create',tag,'--repo',repository,'--target',manifest.sourceRevision,'--draft',
-    '--title',`Morsbot ${tag}`,'--notes','Windows x64 Setup, the Linux x64 AppImage and the Apple silicon ZIP are available below. Each app verifies updates with the Morsbot release key. Windows Setup has no Authenticode signature. SHA256SUMS contains checksums.');
+    '--title',`Morsbot ${tag}`,'--notes',[
+        `[Download for Windows](${download}Windows-x64-Setup.exe). Open the x64 installer.`,
+        `[Download for Mac](${download}macOS-arm64.dmg) (Apple silicon). Open the disk image and drag Morsbot to Applications.`,
+        `[Download for Linux](${download}Linux-x64.deb) (64-bit Intel/AMD Ubuntu, Debian or Linux Mint). Open the package, select Install, then launch Morsbot from the applications menu.`,
+        `[Portable Linux AppImage](${download}Linux-x64.AppImage) for other x64 distributions. Make it executable before opening.`,
+        'Updates use ML-DSA-65. Windows Setup has no Authenticode signature. SHA256SUMS contains the release checksums.',
+      ].join('\n\n'));
   release = await settled(() => github.inventory('releases').find(r => r.tag_name === tag), Boolean);
   if (release.target_commitish !== manifest.sourceRevision) throw new Error('Release target differs from source.');
   const remote = github.inventory(`releases/${release.id}/assets`), missing = [];
