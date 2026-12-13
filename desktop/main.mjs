@@ -18,7 +18,7 @@ if(!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => {window?.show(); window?.focus();});
   void app.whenReady().then(async () => {
-  app.setAppUserModelId('org.pulchra.morsbot');
+  if(process.platform==='win32') app.setAppUserModelId('org.pulchra.morsbot');
   controller = new Controller({directory, runtime});
   await controller.init();
   const builder = new BuilderConfig(path.join(controller.config, 'community-builder/setup.json'));
@@ -121,7 +121,8 @@ else {
     updates?.stop();
     if(quitting) return;
     event.preventDefault();
-    void Promise.all([controller.stop(), ai.stop()]).then(() => {quitting = true; app.quit();}).catch(error => {controller.log(error.message, {level:'error'}); window.show();});
+    const resume = updates?.installing ? saveUpdateResume(directory,!!controller.child) : Promise.resolve();
+    void Promise.all([resume, controller.stop(), ai.stop()]).then(() => {quitting = true; app.quit();}).catch(error => {controller.log(error.message, {level:'error'}); window.show();});
   });
   app.on('window-all-closed', () => app.quit());
   await window.loadFile(path.join(runtime, 'desktop/ui/index.html'));
@@ -130,8 +131,14 @@ else {
   if((controller.settings.autoStart||resumeAfterUpdate) && (controller.settings.communities.length || controller.settings.pendingCommunities.length)) {
     void controller.start().catch(error => controller.log(error.message, {level:'error'}));
   }
-  if(app.isPackaged && process.platform==='win32') {
+  if(app.isPackaged && process.platform==='darwin' && process.env.MORSBOT_DISABLE_UPDATES!=='1') {
+    const {startMacUpdates}=await import('./mac-updates.mjs');
+    updates=startMacUpdates({version:app.getVersion(),executable:process.execPath,isBusy:()=>controller.busy,
+      onError:error=>controller.log('Automatic update: '+error.message,{level:'error'})});
+  }
+  if(app.isPackaged && (process.platform==='win32' || process.platform==='linux' && process.env.APPIMAGE) && process.env.MORSBOT_DISABLE_UPDATES!=='1') {
     const {default:electronUpdater}=await import('electron-updater');
+    electronUpdater.autoUpdater.disableDifferentialDownload=process.platform==='linux';
     updates=startAutomaticUpdates({updater:electronUpdater.autoUpdater,
       prepareInstall:async()=>{
         if(controller.busy)throw Error('Automatic update deferred until the current operation finishes.');

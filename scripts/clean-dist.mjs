@@ -8,12 +8,14 @@ export async function cleanDist(root,version,{preserveRelease=false}={}) {
   const directory=distDirectory(await realpath(root),version);
   if((await lstat(directory)).isSymbolicLink() || await realpath(directory)!==directory)throw new Error('Refusing redirected dist directory.');
   const installer=`Morsbot-${version}-Windows-x64-Setup.exe`;
-  const keep=new Set([installer,installer+'.blockmap','latest.yml']);
+  const keep=new Set([installer,installer+'.blockmap','latest.yml','morsbot-mac.json','latest-linux.yml',`Morsbot-${version}-Linux-x64.AppImage`,`Morsbot-${version}-macOS-arm64.zip`]);
   for(const name of [installer]) {
     const file=path.join(directory,name),info=await lstat(file);
     if(!info.isFile() || info.isSymbolicLink() || !info.size || await realpath(file)!==file)throw new Error(`Current build asset missing or redirected: ${name}`);
   }
   const artifact=name=>/^Morsbot-\d+\.\d+\.\d+-Windows-x64-Setup\.(?:exe(?:\.blockmap)?|__uninstaller\.exe)$/.test(name)
+    || /^Morsbot-\d+\.\d+\.\d+-macOS-arm64\.zip$/.test(name)
+    || /^Morsbot-\d+\.\d+\.\d+-Linux-x64\.AppImage$/.test(name)
     || /^Morsbot-AI-[a-f0-9]{16}\.7z(?:\.\d+)?$/.test(name)
     || /^morsbot-desktop-\d+\.\d+\.\d+-x64\.nsis\.7z$/.test(name);
   const obsolete=(await readdir(directory)).filter(name=>!keep.has(name) && (

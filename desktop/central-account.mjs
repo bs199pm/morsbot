@@ -1,12 +1,12 @@
-import {readFile} from 'node:fs/promises';
+import {hostFilePins} from '@pulchra/standard-library/host-files';
 import {startCentralHost} from '@pulchra/standard-library/central/node';
 import {removeVaultCredentials} from './vault-credentials.mjs';
 
 /** The SDK checks the executable digest before giving the new host its local token. */
 export async function startBotHost({binary, config, signal}) {
-  const compatibility = new URL('../SDK_COMPATIBILITY.json', import.meta.resolve('@pulchra/standard-library/central/node'));
-  const {hostSha256} = JSON.parse(await readFile(compatibility, 'utf8'));
-  return startCentralHost({binary, config, sha256: hostSha256, signal});
+  const pins = hostFilePins(`${process.platform}-${process.arch}`);
+  const hostName = process.platform === 'win32' ? 'pulchra-host-v2.exe' : 'pulchra-host-v2';
+  return startCentralHost({binary, config, sha256:pins[hostName], signal});
 }
 
 export async function connectBotAccount(client, {username, passphrase, mfaCode = null}, {dataDirectory}={}) {

@@ -11,6 +11,7 @@
     "test:central": "node scripts/build.mjs && node --test --test-concurrency=1 test/central-account.acceptance.mjs test/account-presence.acceptance.mjs test/central-commands.acceptance.mjs test/central-desktop-invite.acceptance.mjs test/central-approved-recovery.acceptance.mjs test/central-user-admission.acceptance.mjs test/central-ping.acceptance.mjs test/central-clear.acceptance.mjs test/desktop-stop-presence.acceptance.mjs test/desktop-idle.acceptance.mjs test/central-orphaned-vault.acceptance.mjs",
     "test:central-expiry": "node scripts/build.mjs && node --test --test-concurrency=1 test/central-online-availability.acceptance.mjs test/central-offer-capacity.acceptance.mjs",
     "desktop": "electron desktop/main.mjs",
+    "package:mac": "python scripts/package-macos.py",
     "package:desktop": "node scripts/package-desktop.mjs",
     "release": "node scripts/release.mjs",
     "publish": "node scripts/release.mjs --publish-only",
@@ -65,7 +66,7 @@
     "typescript": "5.9.3"
   },
   "dependencies": {
-    "@pulchra/standard-library": "file:vendor/pulchra-standard-library-0.2.262.tgz",
+    "@pulchra/standard-library": "file:vendor/pulchra-standard-library-0.2.268.tgz",
     "chart.js": "4.6.1",
     "chess.js": "1.4.0",
     "electron-updater": "6.8.11",

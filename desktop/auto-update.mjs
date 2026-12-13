@@ -1,6 +1,8 @@
 import {readFile, writeFile, rm} from 'node:fs/promises';
 import path from 'node:path';
 
+import {downloadSignedUpdate} from './windows-update-signature.mjs';
+
 const resumeFile=directory=>path.join(directory,'resume-after-update');
 export async function saveUpdateResume(directory,running) {
   if(running) await writeFile(resumeFile(directory),'resume\n',{mode:0o600});
@@ -14,7 +16,8 @@ export async function consumeUpdateResume(directory) {
   return value==='resume\n';
 }
 
-export function startAutomaticUpdates({updater,prepareInstall,onError,intervalMs=15*60*1000}) {
+export function startAutomaticUpdates({updater,prepareInstall,onError,intervalMs=15*60*1000,download=downloadSignedUpdate}) {
+  updater.disableWebInstaller=true;
   updater.autoDownload=false;
   updater.autoInstallOnAppQuit=false;
   updater.allowPrerelease=false;
@@ -28,7 +31,7 @@ export function startAutomaticUpdates({updater,prepareInstall,onError,intervalMs
     try {
       const result=await updater.checkForUpdates();
       if(!result?.isUpdateAvailable||stopped)return;
-      await updater.downloadUpdate();
+      await download(updater,result.updateInfo);
       if(stopped)return;
       await prepareInstall();
       updater.quitAndInstall(true,true);

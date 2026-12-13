@@ -390,7 +390,7 @@ export class Controller extends EventEmitter {
     const route=url && !process.env.MORSBOT_HOST_CONFIG && await trustedRoute(this.routeCache,{},url);
     this.selectAccount(route?.origin || url);
     return botLaunchSettings({directory:this.account,config:process.env.MORSBOT_HOST_CONFIG,route,
-      binary:process.env.PULCHRA_V2_BINARY || path.join(this.runtime,'bin','pulchra-host-v2.exe'),scopeIds:[],serverUrl:url});
+      binary:process.env.PULCHRA_V2_BINARY || path.join(this.runtime,'bin',process.platform==='win32'?'pulchra-host-v2.exe':'pulchra-host-v2'),scopeIds:[],serverUrl:url});
   }
   async removeCommunity(id) {
     if(this.busy) throw new Error('Wait for the current operation to finish.');

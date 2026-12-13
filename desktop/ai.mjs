@@ -83,8 +83,8 @@ export class LocalAI extends EventEmitter {
     const binary = path.resolve(this.directory, 'runtime', installed.executable);
     if(!binary.startsWith(path.resolve(this.directory, 'runtime') + path.sep)) throw new Error('Invalid AI executable path.');
     const {stdout} = await exec(binary, ['--list-devices'], {windowsHide:true,timeout:30000});
-    const devices = [...stdout.matchAll(/^\s*(Vulkan\d+): (.+)$/gm)];
-    if(!devices.length) throw new Error('AI requires a supported Vulkan GPU and an up-to-date graphics driver.');
+    const devices = [...stdout.matchAll(/^\s*((?:Vulkan|MTL|Metal)\d+): (.+)$/gm)];
+    if(!devices.length) throw new Error('AI requires a supported GPU and an up-to-date graphics driver.');
     // Prefer the GPU with the most reported free memory; no CPU fallback.
     devices.sort((a,b) => Number(b[2].match(/(\d+) MiB free/)?.[1] || 0) - Number(a[2].match(/(\d+) MiB free/)?.[1] || 0));
     this.device = devices[0][2];

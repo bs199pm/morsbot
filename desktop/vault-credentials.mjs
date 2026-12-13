@@ -30,6 +30,20 @@ export async function removeVaultCredentials(directory,{orphanedOnly=false}={}){
     for(const entry of entries)if(entry.isDirectory())await scan(path.join(folder,entry.name));
   }
   await scan(root);
+  if(process.platform==='linux'){
+    for(const target of targets){
+      await exec(process.env.APPDIR ? fileURLToPath(new URL('../bin/secret-tool',import.meta.url)) : 'secret-tool',['clear','service','Pulchra.HostV2.Vault.v1','username',target.split('.')[0]])
+        .catch(error=>{if(error.code!==1 || error.stderr?.trim())throw error;});
+    }
+    return;
+  }
+  if(process.platform==='darwin'){
+    for(const target of targets){
+      await exec('/usr/bin/security',['delete-generic-password','-s','Pulchra.HostV2.Vault.v1','-a',target.split('.')[0]])
+        .catch(error=>{if(error.code!==44)throw error;});
+    }
+    return;
+  }
   const existing=await list();
   const selected=targets.filter(target=>existing.includes('target='+target));
   for(const target of selected)await exec(tool(),['/delete:'+target],{windowsHide:true});

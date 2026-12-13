@@ -1,3 +1,6 @@
+import yaml from 'js-yaml';
+import {macUpdateMessage, verifyUpdate} from '../desktop/update-signature.mjs';
+import {installerDigest, signedUpdateMessage, windowsUpdateMessage} from '../desktop/windows-update-signature.mjs';
 import {readFile, writeFile, stat, readdir} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
 import path from 'node:path';
@@ -72,13 +75,17 @@ export async function describeAssets(directory, names) {
   }
   return assets;
 }
+function releaseAssets(version) {
+  const installer = `Morsbot-${version}-Windows-x64-Setup.exe`;
+  return [installer, installer+'.blockmap', 'latest.yml', `Morsbot-${version}-macOS-arm64.zip`, 'morsbot-mac.json',`Morsbot-${version}-Linux-x64.AppImage`,'latest-linux.yml'];
+}
+
 export async function publishBuild(directory, manifest, github = {gh, inventory, pause:delay}) {
   if (manifest.repository !== repository || !versionPattern.test(manifest.version) || manifest.version.startsWith('v')
     || !/^[a-f0-9]{40}$/.test(manifest.sourceRevision)) throw new Error('Invalid release manifest.');
   const names = manifest.assets.map(a => a.name);
-  const installer = `Morsbot-${manifest.version}-Windows-x64-Setup.exe`;
-  if(JSON.stringify(names)!==JSON.stringify([installer,installer+'.blockmap','latest.yml']))
-    throw new Error('Expected installer, blockmap and automatic-update metadata.');
+  if(JSON.stringify(names)!==JSON.stringify(releaseAssets(manifest.version)))
+    throw new Error('Expected Windows, macOS and Linux packages and update feeds.');
   const assets = await describeAssets(directory, names);
   if (JSON.stringify(assets) !== JSON.stringify(manifest.assets)) throw new Error('Release assets changed.');
   const metadata = await describeAssets(directory, ['release.json']);
@@ -99,7 +106,7 @@ export async function publishBuild(directory, manifest, github = {gh, inventory,
     && JSON.parse(github.gh('api',`repos/${repository}/commits/${tag}`)).sha !== manifest.sourceRevision)
     throw new Error('Existing tag differs from source.');
   if (!release) github.gh('release','create',tag,'--repo',repository,'--target',manifest.sourceRevision,'--draft',
-    '--title',`Morsbot ${tag}`,'--notes','Windows x64 installer (unsigned). Download and run Setup. Installed copies automatically download stable updates and restart. SHA256SUMS contains checksums.');
+    '--title',`Morsbot ${tag}`,'--notes','Windows x64 Setup, the Linux x64 AppImage and the Apple silicon ZIP are available below. Each app verifies updates with the Morsbot release key. Windows Setup has no Authenticode signature. SHA256SUMS contains checksums.');
   release = await settled(() => github.inventory('releases').find(r => r.tag_name === tag), Boolean);
   if (release.target_commitish !== manifest.sourceRevision) throw new Error('Release target differs from source.');
   const remote = github.inventory(`releases/${release.id}/assets`), missing = [];
@@ -150,6 +157,7 @@ async function main() {
       task('test:desktop-builder');
       task('test:desktop-roles');
       task('package:desktop');
+      task('package:mac');
       task('test:central');
       task('test:commands-live');
       task('test:desktop-model');
@@ -157,8 +165,7 @@ async function main() {
       task('test:desktop-updates');
       // The central invite and module fixtures above exercise removal, live controls and profile changes.
       if (git('rev-parse','HEAD') !== revision || git('status','--porcelain')) throw new Error('Source changed during packaging.');
-      const installer=`Morsbot-${version}-Windows-x64-Setup.exe`;
-      const assets = await describeAssets(directory,[installer,installer+'.blockmap','latest.yml']);
+      const assets = await describeAssets(directory,releaseAssets(version));
       manifest = {repository,version,sourceRevision:revision,assets};
       await writeFile(manifestPath,JSON.stringify(manifest,null,2)+'\n');
       const sums = [...assets,...await describeAssets(directory,['release.json'])];
@@ -166,6 +173,19 @@ async function main() {
       await cleanDist(root,version,{preserveRelease:true});
     }
     if (!manifest || manifest.sourceRevision !== revision) throw new Error('No verified build for current source. Run npm run release.');
+    const win = yaml.load(await readFile(path.join(directory,'latest.yml'),'utf8'));
+    const mac = JSON.parse(await readFile(path.join(directory,'morsbot-mac.json'),'utf8'));
+    const linux=yaml.load(await readFile(path.join(directory,'latest-linux.yml'),'utf8'));
+    await verifyUpdate(signedUpdateMessage(linux,'linux'),linux.morsbotSignature);
+    if(linux.version!==manifest.version || await installerDigest(path.join(directory,linux.path))!==linux.sha512)
+      throw Error('Linux package differs from signed update metadata');
+    await verifyUpdate(windowsUpdateMessage(win),win.morsbotSignature);
+    await verifyUpdate(macUpdateMessage(mac),mac.signature);
+    const [installer,,,archive] = releaseAssets(manifest.version);
+    if (win.version !== manifest.version || mac.version !== manifest.version || win.files[0].url !== installer ||
+        await installerDigest(path.join(directory,installer)) !== win.sha512 ||
+        await installerDigest(path.join(directory,archive)) !== mac.sha512)
+      throw Error('Release packages differ from signed update metadata');
     if (packageOnly) console.log(`Verified Morsbot build saved in ${directory}. Publish later with npm run publish.`);
     else await publishBuild(directory,manifest);
   } finally {await releaseLock();}

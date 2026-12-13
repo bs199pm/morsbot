@@ -12,6 +12,12 @@ const dpapi = [
 ].join(';');
 
 async function protectBytes(method, bytes) {
+  if (process.platform !== 'win32') {
+    const {safeStorage} = await import('electron');
+    if (!safeStorage.isEncryptionAvailable() || (process.platform==='linux' && safeStorage.getSelectedStorageBackend()==='basic_text')) throw Error('Unlock the desktop keyring to access the Morsbot account.');
+    return method === 'Protect' ? safeStorage.encryptString(bytes.toString('utf8'))
+      : Buffer.from(safeStorage.decryptString(bytes), 'utf8');
+  }
   const shell = path.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe');
   const child = spawn(shell,['-NoProfile','-NonInteractive','-Command',dpapi.replace('METHOD',method)],
     {windowsHide:true,stdio:['pipe','pipe','ignore'],timeout:15000});
@@ -58,7 +64,7 @@ export async function botLaunchSettings({directory,binary,config,scopeIds,server
       await rename(config+'.tmp',config);
     }
   }
-  const file = path.join(root,'credential.dpapi');
+  const file = path.join(root,process.platform === 'darwin' ? 'credential.keychain' : process.platform==='linux' ? 'credential.secret-service' : 'credential.dpapi');
   let protectedBytes;
   try {protectedBytes = await readFile(file);} catch (error) {
     if (error.code !== 'ENOENT') throw error;
@@ -68,7 +74,7 @@ export async function botLaunchSettings({directory,binary,config,scopeIds,server
   }
   const secret = await protectBytes('Unprotect',protectedBytes);
   try {
-    // The persisted, randomized DPAPI blob gives each installation a stable public handle.
+    // The persisted, encrypted credential gives each installation a stable public handle.
     const username='morsbot_'+createHash('sha256').update(protectedBytes).digest('hex').slice(0,24);
     return {binary:path.resolve(binary),config:path.resolve(config),scopeIds,account:{username,passphrase:secret.toString('utf8')}};
   } finally {secret.fill(0);}
