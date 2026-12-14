@@ -125,8 +125,8 @@ export async function publishBuild(directory, manifest, github = {gh, inventory,
       if (existing?.digest === `sha256:${asset.sha256}`) break;
       if (!release.draft) throw new Error('Published release is incomplete or differs from local assets.');
       if (existing) {
-        // GitHub can leave an empty starter asset when a transfer is interrupted.
-        if (existing.state !== 'starter' || existing.size !== 0 || existing.digest || !Number.isSafeInteger(existing.id) || existing.id < 1)
+        // Interrupted starter assets may already advertise the full intended size.
+        if (existing.state !== 'starter' || existing.digest || !Number.isSafeInteger(existing.id) || existing.id < 1)
           throw new Error(`Uploaded asset differs: ${asset.name}`);
         github.gh('api','--method','DELETE',`repos/${repository}/releases/assets/${existing.id}`);
       }
