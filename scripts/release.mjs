@@ -116,16 +116,31 @@ export async function publishBuild(directory, manifest, github = {gh, inventory,
       ].join('\n\n'));
   release = await settled(() => github.inventory('releases').find(r => r.tag_name === tag), Boolean);
   if (release.target_commitish !== manifest.sourceRevision) throw new Error('Release target differs from source.');
-  const remote = github.inventory(`releases/${release.id}/assets`), missing = [];
+  const endpoint = `releases/${release.id}/assets`;
+  const remote = github.inventory(endpoint);
   if (remote.some(a => !assets.some(local => local.name === a.name))) throw new Error('Unexpected remote assets.');
   for (const asset of assets) {
-    const existing = remote.find(a => a.name === asset.name);
-    if (existing && existing.digest !== `sha256:${asset.sha256}`) throw new Error(`Uploaded asset differs: ${asset.name}`);
-    if (!existing) missing.push(path.join(directory,asset.name));
-  }
-  if (missing.length) {
-    if (!release.draft) throw new Error('Published release is incomplete.');
-    github.gh('release','upload',tag,...missing,'--repo',repository);
+    let existing = remote.find(a => a.name === asset.name);
+    for (let attempt=1; ; attempt++) {
+      if (existing?.digest === `sha256:${asset.sha256}`) break;
+      if (!release.draft) throw new Error('Published release is incomplete or differs from local assets.');
+      if (existing) {
+        // GitHub can leave an empty starter asset when a transfer is interrupted.
+        if (existing.state !== 'starter' || existing.size !== 0 || existing.digest || !Number.isSafeInteger(existing.id) || existing.id < 1)
+          throw new Error(`Uploaded asset differs: ${asset.name}`);
+        github.gh('api','--method','DELETE',`repos/${repository}/releases/assets/${existing.id}`);
+      }
+      try {
+        github.gh('release','upload',tag,path.join(directory,asset.name),'--repo',repository);
+        break;
+      } catch (error) {
+        await (github.pause ?? delay)(1000 * 2**(attempt-1));
+        existing = github.inventory(endpoint).find(a => a.name === asset.name);
+        if (existing?.digest === `sha256:${asset.sha256}`) break;
+        if (attempt >= 4) throw error;
+        console.warn(`Retrying upload of ${asset.name} (attempt ${attempt+1}/4).`);
+      }
+    }
   }
   await settled(() => github.inventory(`releases/${release.id}/assets`), rows => rows.length === assets.length
     && assets.every(a => rows.some(r => r.name === a.name && r.digest === `sha256:${a.sha256}`)));
@@ -149,7 +164,12 @@ async function main() {
     if (JSON.parse(gh('api',`repos/${repository}/commits/${revision}`)).sha !== revision) throw new Error('Push source before releasing.');
     const previous = await latestLocalRelease(root);
     let directory = previous?.directory, manifest = previous?.manifest;
-    if (args[0] !== '--publish-only') {
+    // Resume a verified draft even when only the publisher and its tests were fixed.
+    const draft = manifest && /^[a-f0-9]{40}$/.test(manifest.sourceRevision) &&
+      inventory('releases').find(r => r.draft && r.tag_name === `v${manifest.version}` && r.target_commitish === manifest.sourceRevision);
+    const resume = draft && !git('diff','--name-only',manifest.sourceRevision,revision,'--','.',':(exclude)scripts/release.mjs',':(exclude)test/release.test.mjs');
+    if (resume) console.log(`Resuming verified Morsbot build v${manifest.version} from ${directory}.`);
+    if (args[0] !== '--publish-only' && !resume) {
       const pkg = JSON.parse(await readFile(path.join(root,'package.json'),'utf8'));
       const version = await nextBuildVersion(root,[pkg.version, ...git('tag','--list','v*').split(/\r?\n/), ...(previous ? [previous.manifest.version] : []),
         ...inventory('releases').map(r => r.tag_name), ...inventory('tags').map(t => t.name)]);
@@ -179,7 +199,7 @@ async function main() {
       await writeFile(path.join(directory,'SHA256SUMS'),sums.map(a => `${a.sha256}  ${a.name}\n`).join(''));
       await cleanDist(root,version,{preserveRelease:true});
     }
-    if (!manifest || manifest.sourceRevision !== revision) throw new Error('No verified build for current source. Run npm run release.');
+    if (!manifest || (!resume && manifest.sourceRevision !== revision)) throw new Error('No verified build for current source. Run npm run release.');
     const win = yaml.load(await readFile(path.join(directory,'latest.yml'),'utf8'));
     const mac = JSON.parse(await readFile(path.join(directory,'morsbot-mac.json'),'utf8'));
     const linux=yaml.load(await readFile(path.join(directory,'latest-linux.yml'),'utf8'));
