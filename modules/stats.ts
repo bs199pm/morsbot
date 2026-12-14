@@ -259,6 +259,7 @@ export class StatsModule {
     while (new TextEncoder().encode(`Top Yapper: ${name}`).length > 100) name = [...name].slice(0, -1).join('');
     const names = [`DAU: ${Object.keys(state.active).length}`, `Messages: ${Object.values(state.messages).reduce((a, b) => a + b, 0)}`, `Top Yapper: ${name}`];
     let rows = await this.channelRows(client);
+    const permissionErrors: string[] = [];
     for (const [index, key] of keys.entries()) {
       let slot = state.slots[key], row = slot && rows.find(c => c.channel_id === `channel05_${slot!.id}`);
       if (!row) {
@@ -295,8 +296,13 @@ export class StatsModule {
           calling_enabled: false, nsfw_message: current.nsfw_message, mention_color: current.mention_color}) as {kind: string};
         if (result.kind !== 'saved') throw new Error('Stats channel settings were not confirmed.');
       }
-      await this.restrictStatsChannel(client, slot!.id, target);
+      try {
+        await this.restrictStatsChannel(client, slot!.id, target);
+      } catch (error) {
+        permissionErrors.push(`${names[index]} (${error instanceof Error ? error.message : String(error)})`);
+      }
     }
+    if (permissionErrors.length) throw new Error(`Counters refreshed. Check channel permissions for ${permissionErrors.join(', ')}.`);
   }
   async tick(client: CommandClient) {
     await this.locked(client.communityId, async () => {
