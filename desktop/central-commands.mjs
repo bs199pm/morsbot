@@ -187,6 +187,7 @@ export async function publishInitialCatalog(client, scopeId, installation, comma
   const scope=installationPrekeyScope(scopeId,installationId),window=commandOfferWindow();
   let cache=offerWindows.get(client);
   if(cache?.window!==window){cache={window,issued:new Set()};offerWindows.set(client,cache);}
+  let deniedOffer;
   let after='';
   do {
     const page=await client.community.members({scopeId,after});
@@ -197,12 +198,19 @@ export async function publishInitialCatalog(client, scopeId, installation, comma
       if(!device)continue;
       const requestId=createHash('sha256').update(JSON.stringify(['morsbot/resume-offer/v1',scope,device,window])).digest('hex').slice(0,32);
       if(cache.issued.has(requestId))continue;
-      await client.prekey.publish({scopeId:scope,requestId,senderIdentity:member.identityId,senderDevice:device});
+      try {
+        await client.prekey.publish({scopeId:scope,requestId,senderIdentity:member.identityId,senderDevice:device});
+      } catch(error) {
+        if(error.status!==403)throw error;
+        deniedOffer=error;
+        continue;
+      }
       cache.issued.add(requestId);
     }
     if(page.hasMore && (!page.next || page.next===after))throw Error('Member roster did not advance.');
     after=page.hasMore?page.next:'';
   }while(after);
+  if(deniedOffer)throw deniedOffer;
   return 'available';
 }
 

@@ -169,12 +169,9 @@ try {
     const installation = await host.client.bot.inspect({scopeId, botIdentity:identity.identityId});
     if (!installation?.active) return;
     const community = await host.client.community.get(scopeId);
-    const catalog = await publishInitialCatalog(host.client,scopeId,installation,commands,issuers.get(scopeId));
-    if (catalog !== 'available') terminalLog('Command publication is pending for the joined community',{source:'morsbot.worker',level:'warn',fields:{reason:catalog}});
     if(!scopes.has(scopeId))await startCommunitySchedules(host.client,scopeId,identity.identityId,issuers.get(scopeId),lifetime.signal,
       message=>terminalLog(message,{source:'morsbot.worker',level:'warn',communityId:scopeId}));
     scopes.set(scopeId,installationPrekeyScope(scopeId,installation.installationId));
-    offerWindows.set(scopeId,commandOfferWindow());
     if(!commandReaders.has(scopeId)){
       const reader=watchCommands(scopeId,scopes.get(scopeId),lifetime.signal).catch(error=>{
         if(!lifetime.signal.aborted){terminalLog('Command stream failed',{source:'morsbot.worker',level:'error',fields:{code:error.code??error.name,status:error.status,frames:String(error.stack??'').split('\n').slice(1,9).map(line=>line.trim().match(/^at (?:async )?([\w.$]+) \(/)?.[1]).filter(Boolean)}});stop();}
@@ -283,8 +280,15 @@ try {
         catch(error){if(!signal.aborted)terminalLog('Channel key delivery pending',{source:'morsbot.worker',level:'warn',communityId:root,fields:{code:error.code ?? error.name}});}
         try{
           const installation=await host.client.bot.inspect({scopeId:root,botIdentity:identity.identityId},{signal});
-          if(installation.active)await publishInitialCatalog(host.client,root,installation,commands,issuers.get(root));
-        }catch(error){if(!signal.aborted)terminalLog('Command offer refresh pending',{source:'morsbot.worker',communityId:root,level:'warn',fields:{code:error.code??error.name}});}
+          if(installation.active){
+            const window=commandOfferWindow();
+            await publishInitialCatalog(host.client,root,installation,commands,issuers.get(root));
+            offerWindows.set(root,window);
+          }
+        }catch(error){
+          offerWindows.delete(root);
+          if(!signal.aborted)terminalLog('Command offer refresh pending',{source:'morsbot.worker',level:'warn',communityId:root,fields:{code:error.code??error.name,status:error.status}});
+        }
         try{await consumeMemberChanges(host.client,root,identity.identityId,issuers.get(root),signal);pendingNotices.delete(root);}
         catch(error){pendingNotices.add(root);if(!signal.aborted)terminalLog('Member notices pending',{source:'morsbot.worker',level:'warn',communityId:root,fields:{code:error.code??error.name}});}
       }
