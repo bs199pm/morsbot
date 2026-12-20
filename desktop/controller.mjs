@@ -6,7 +6,7 @@ import {mkdir, readFile, writeFile, rename, copyFile, rm, lstat} from 'node:fs/p
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {newRequestId} from '@pulchra/standard-library';
-import {connectBotAccount, startBotHost} from './central-account.mjs';
+import {connectBotAccount, startBotHost, confirmFirstConnection} from './central-account.mjs';
 import {botLaunchSettings} from './central-launch.mjs';
 import {serverOrigin, serverDirectory, checkServer, trustedRoute} from './server-routes.mjs';
 import {createInterface} from 'node:readline';
@@ -283,7 +283,7 @@ export class Controller extends EventEmitter {
     if(invite && !/^(?:pulchra:\/\/join\/|https:\/\/pulchra\.mors\/(?:join|connect)\/)[^\s]+$/.test(invite)) throw new Error('Enter a valid Pulchra invite.');
     this.busy = true; this.update();
     try {
-      const settings = await this.centralSettings();
+      const settings = await this.confirmedSettings();
       this.phase = 'Starting'; this.update();
       if(moduleEnabled('morsreply',this.controls) && this.ai?.modelPath) await this.ai.start();
       await mkdir(this.account, {recursive:true});
@@ -392,6 +392,20 @@ export class Controller extends EventEmitter {
     return botLaunchSettings({directory:this.account,config:process.env.MORSBOT_HOST_CONFIG,route,
       binary:process.env.PULCHRA_V2_BINARY || path.join(this.runtime,'bin',process.platform==='win32'?'pulchra-host-v2.exe':'pulchra-host-v2'),scopeIds:[],serverUrl:url});
   }
+  async confirmedSettings() {
+    const settings=await this.centralSettings();
+    await confirmFirstConnection(settings,async (origin,fingerprint)=>{
+      const {dialog}=await import('electron');
+      const answer=await dialog.showMessageBox({
+        type:'question',title:'First connection',message:'Trust this server?',
+        detail:[origin,'SHA-256 fingerprint',fingerprint.toUpperCase().match(/.{4}/g).join(' '),
+          'Compare this fingerprint with the server operator through another channel before allowing Morsbot to sign in.'].join('\n\n'),
+        buttons:['Cancel','Trust server'],defaultId:0,cancelId:0,noLink:true
+      });
+      return answer.response===1;
+    });
+    return settings;
+  }
   async removeCommunity(id) {
     if(this.busy) throw new Error('Wait for the current operation to finish.');
     if(!this.settings.communities.some(c => c.id === id)) throw new Error('Unknown community.');
@@ -401,7 +415,7 @@ export class Controller extends EventEmitter {
       await this.stop();
       // Legacy P2P rows use a hex ID and have no central membership to leave.
       if (!/^[0-9a-f]{64}$/i.test(id)) {
-        const settings = await this.centralSettings();
+        const settings = await this.confirmedSettings();
         host = await startBotHost(settings);
         await connectBotAccount(host.client,settings.account);
         for (let page=0;page<16;page++) {

@@ -1,6 +1,35 @@
 import {hostFilePins} from '@pulchra/standard-library/host-files';
 import {startCentralHost} from '@pulchra/standard-library/central/node';
 import {removeVaultCredentials} from './vault-credentials.mjs';
+import {createHash} from 'node:crypto';
+import {readFile,unlink,writeFile} from 'node:fs/promises';
+import path from 'node:path';
+import {serverOrigin} from './server-routes.mjs';
+
+// The worker verifies every connection. Only the desktop can approve a new identity.
+export async function confirmFirstConnection(settings,approve,existingHost) {
+  const config=JSON.parse(await readFile(settings.config,'utf8'));
+  const origin=serverOrigin(config.default_server_url);
+  const id=createHash('sha256').update('pulchra:host-v2:server-origin:v1').update(origin).digest('hex');
+  const directory=path.join(config.data_dir,'endpoints',id);
+  const pin=path.join(directory,'server-identity.json');
+  try { await readFile(pin); return; } catch(error) { if(error.code!=='ENOENT')throw error; }
+  const host=existingHost ?? await startBotHost(settings);
+  try {
+    const review=path.join(directory,'server-identity-review.json');
+    await unlink(review).catch(error=>{if(error.code!=='ENOENT')throw error;});
+    const verify=()=>host.client.server.verify({signal:AbortSignal.timeout(20000)});
+    try { await verify(); throw Error('Host did not request server identity confirmation.'); }
+    catch(error) { if(error.status!==403 || error.code!=='rejected')throw error; }
+    const candidate=JSON.parse(await readFile(review,'utf8'));
+    if(candidate.pid!==host.pid || candidate.origin!==origin || candidate.route!==origin ||
+       candidate.expected!==null || !/^[a-f0-9]{64}$/.test(candidate.fingerprint))
+      throw Error('Could not verify the primary server identity.');
+    if(await approve(origin,candidate.fingerprint)!==true)throw Error('Server trust cancelled.');
+    await writeFile(pin,JSON.stringify(candidate.fingerprint),{flag:'wx',mode:0o600});
+    await verify();
+  } finally { if(!existingHost)await host.stop(); }
+}
 
 /** The SDK checks the executable digest before giving the new host its local token. */
 export async function startBotHost({binary, config, signal}) {
