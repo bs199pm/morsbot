@@ -8,8 +8,8 @@ A community bot for Pulchra, an experimental communication platform. It provides
 
 | Platform | Architecture | Download |
 | :--- | :--- | :--- |
-| ![](docs/downloads/windows.png) **Windows** | Intel / AMD x64 | [Windows installer (.exe)](https://github.com/bs199pm/morsbot/releases/download/v0.1.80/Morsbot-0.1.80-Windows-x64-Setup.exe) |
-| ![](docs/downloads/macos.png) **macOS** | Apple silicon | [Mac disk image (.dmg)](https://github.com/bs199pm/morsbot/releases/download/v0.1.80/Morsbot-0.1.80-macOS-arm64.dmg) |
-| ![](docs/downloads/linux.png) **Linux** | Intel / AMD x64 | [Ubuntu, Debian or Mint (.deb)](https://github.com/bs199pm/morsbot/releases/download/v0.1.80/Morsbot-0.1.80-Linux-x64.deb) · [Portable AppImage](https://github.com/bs199pm/morsbot/releases/download/v0.1.80/Morsbot-0.1.80-Linux-x64.AppImage) |
+| ![](docs/downloads/windows.png) **Windows** | Intel / AMD x64 | [Windows installer (.exe)](https://github.com/bs199pm/morsbot/releases/download/v0.1.82/Morsbot-0.1.82-Windows-x64-Setup.exe) |
+| ![](docs/downloads/macos.png) **macOS** | Apple silicon | [Mac disk image (.dmg)](https://github.com/bs199pm/morsbot/releases/download/v0.1.82/Morsbot-0.1.82-macOS-arm64.dmg) |
+| ![](docs/downloads/linux.png) **Linux** | Intel / AMD x64 | [Ubuntu, Debian or Mint (.deb)](https://github.com/bs199pm/morsbot/releases/download/v0.1.82/Morsbot-0.1.82-Linux-x64.deb) · [Portable AppImage](https://github.com/bs199pm/morsbot/releases/download/v0.1.82/Morsbot-0.1.82-Linux-x64.AppImage) |
 
 [Latest release notes and checksums](https://github.com/bs199pm/morsbot/releases/latest)
