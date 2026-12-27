@@ -5,7 +5,7 @@ import {newUser,communityBuilder,dailyStreak, levels, trials, cleanStreak, morsR
 import {reloadControls, commandEnabled} from '../.build/modules/global-controls.js';
 import {terminalLog,withLogContext} from '@pulchra/standard-library/logging';
 import {startBotHost, connectBotAccount} from './central-account.mjs';
-import {commandOfferWindow,prepareChannelKeys,startCommunitySchedules,consumeMemberChanges,consumeChannelChanges, dispatchPrivateCommand, publishInitialCatalog, replenishCommandPrekey, installationPrekeyScope} from './central-commands.mjs';
+import {commandOfferWindow,listCommunityChannels,startCommunitySchedules,consumeMemberChanges,consumeChannelChanges, dispatchPrivateCommand, publishInitialCatalog, replenishCommandPrekey, installationPrekeyScope} from './central-commands.mjs';
 import {newRequestId} from '@pulchra/standard-library';
 import {publishSavedProfile} from './profile.mjs';
 import {requestBotAdmission, checkBotAdmission} from './central-invitation.mjs';
@@ -157,7 +157,7 @@ try {
       dispatch:async call=>{
         const receivedAt=performance.now();
         process.send?.({type:'metrics',events:1});
-        await dispatchPrivateCommand(host.client, call, commands.filter(c=>commandEnabled(c.module,c.name)), {signal,root:scope,issuer:issuers.get(scope),receivedAt,watchDisplay});
+        await dispatchPrivateCommand(host.client, call, commands.filter(c=>commandEnabled(c.module,c.name)), {signal,root:scope,receivedAt,watchDisplay});
       },consumed:call=>{
         const {scopeId,callerIdentity,callerDevice}=call;
         consumedOffers.set(scopeId,{keyScope,scopeId,callerIdentity,callerDevice});
@@ -169,7 +169,7 @@ try {
     const installation = await host.client.bot.inspect({scopeId, botIdentity:identity.identityId});
     if (!installation?.active) return;
     const community = await host.client.community.get(scopeId);
-    if(!scopes.has(scopeId))await startCommunitySchedules(host.client,scopeId,identity.identityId,issuers.get(scopeId),lifetime.signal,
+    if(!scopes.has(scopeId))await startCommunitySchedules(host.client,scopeId,identity.identityId,lifetime.signal,
       message=>terminalLog(message,{source:'morsbot.worker',level:'warn',communityId:scopeId}));
     scopes.set(scopeId,installationPrekeyScope(scopeId,installation.installationId));
     if(!commandReaders.has(scopeId)){
@@ -190,7 +190,11 @@ try {
   signal.addEventListener('abort',wake,{once:true});
   const monitor = (async()=>{
     try { for await (const hint of host.client.notification.scopeChanges({signal})) {
-      for(const id of hint??channelRoots.keys())if(channelRoots.has(id))dirtyChannels.add(id);
+      for(const id of hint??channelRoots.keys()){
+        const channel=channelRoots.get(id);
+        if(channel?.pending)channelChanges.add(channel.root);
+        else if(channel)dirtyChannels.add(id);
+      }
       for(const scopeId of hint ?? displayReceipts.keys())if(displayReceipts.has(scopeId))displayChanges.add(scopeId);
       for(const scope of scopes.keys())if(hint===null || hint.includes(scope))channelChanges.add(scope);
       for (const scopeId of hint ?? []) {
@@ -271,10 +275,14 @@ try {
       for(const root of [...channelChanges]){
         channelChanges.delete(root);
         try{
-          const channels=await prepareChannelKeys(host.client,root,issuers.get(root),signal);
-          if(channels){
-            for(const [id,parent] of channelRoots)if(parent===root && !channels.has(id)){channelRoots.delete(id);dirtyChannels.delete(id);}
-            for(const id of channels){if(!channelRoots.has(id))dirtyChannels.add(id);channelRoots.set(id,root);}
+          const channels=await listCommunityChannels(host.client,root,signal);
+          if(!channels)break;
+          for(const [id,channel] of channelRoots)if(channel.root===root && !channels.has(id)){channelRoots.delete(id);dirtyChannels.delete(id);}
+          for(const [id,status] of channels){
+            const pending=status==='pending_client_grant';
+            if(pending)dirtyChannels.delete(id);
+            else if(!channelRoots.has(id)||channelRoots.get(id).pending)dirtyChannels.add(id);
+            channelRoots.set(id,{root,pending});
           }
         }
         catch(error){if(!signal.aborted)terminalLog('Channel key delivery pending',{source:'morsbot.worker',level:'warn',communityId:root,fields:{code:error.code ?? error.name}});}
@@ -289,7 +297,7 @@ try {
           offerWindows.delete(root);
           if(!signal.aborted)terminalLog('Command offer refresh pending',{source:'morsbot.worker',level:'warn',communityId:root,fields:{code:error.code??error.name,status:error.status}});
         }
-        try{await consumeMemberChanges(host.client,root,identity.identityId,issuers.get(root),signal);pendingNotices.delete(root);}
+        try{await consumeMemberChanges(host.client,root,identity.identityId,signal);pendingNotices.delete(root);}
         catch(error){pendingNotices.add(root);if(!signal.aborted)terminalLog('Member notices pending',{source:'morsbot.worker',level:'warn',communityId:root,fields:{code:error.code??error.name}});}
       }
       for (const scopeId of [...appearanceChanges]) {
@@ -341,7 +349,7 @@ try {
       }
       for(const id of [...dirtyChannels]){
         dirtyChannels.delete(id);
-        const root=channelRoots.get(id);
+        const root=channelRoots.get(id)?.root;
         if(!root)continue;
         try{
           const received=await consumeChannelChanges(host.client,root,id,identity.identityId,issuers.get(root),signal);
@@ -351,7 +359,7 @@ try {
               {source:'morsbot.worker',communityId:root,fields:{event:'channel_messages_received',channelId:id,count:received}});
           }
           if(pendingNotices.has(root)){
-            await consumeMemberChanges(host.client,root,identity.identityId,issuers.get(root),signal);
+            await consumeMemberChanges(host.client,root,identity.identityId,signal);
             pendingNotices.delete(root);
           }
         }

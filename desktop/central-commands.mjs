@@ -249,41 +249,13 @@ export async function replenishCommandPrekey(client, call, keyScope, signal) {
   await client.prekey.publish({scopeId:keyScope,requestId,senderIdentity:call.callerIdentity,senderDevice:device},{signal});
 }
 
-async function requestChannelGrant(client,scopeId,senderIdentity,senderDevice,signal,acceptOnly=false){
-  const file=pathToFileURL(path.join(process.env.MORSBOT_DATA_ROOT,'channel-grants',scopeId,senderDevice+'.json'));
-  const saved=await readJson(file);
-  if(saved && !saved.accepted){
-    const request={scopeId,prekeyRequestId:saved.requestId};
-    // Automatic key provision and explicit channel admission have different signed records.
-    for(const accept of [client.keys.accept,client.channel.join]){
-      try{
-        await accept(request,{signal});
-        await writeJson(file,{...saved,accepted:true});
-        return true;
-      }
-      catch(error){if(error.status!==403)throw error;}
-    }
-  }
-  if(!acceptOnly && (!saved || saved.accepted || Date.now()-saved.created>=300000)){
-    const requestId=newRequestId();
-    await client.prekey.publish({scopeId,requestId,senderIdentity,senderDevice},{signal});
-    await writeJson(file,{requestId,created:Date.now()});
-  }
-  return false;
-}
-
-// The host lists only channels the installation may view. An offer contains no channel key.
-export async function prepareChannelKeys(client,root,issuer,signal){
-  const channels=new Set();
-  if(!issuer || !process.env.MORSBOT_DATA_ROOT)return;
+// Listing requests and installs MLS membership through the host.
+export async function listCommunityChannels(client,root,signal){
+  const channels=new Map();
   let after=0;
   do{
     const page=await client.channel.list({parentScopeId:root,after},{signal});
-    for(const channel of page.channels){
-      channels.add(channel.scopeId);
-      if(channel.keyStatus==='pending_client_grant')
-        await requestChannelGrant(client,channel.scopeId,issuer.issuerIdentity,issuer.issuerDevice,signal);
-    }
+    for(const channel of page.channels)channels.set(channel.scopeId,channel.keyStatus);
     if(!page.hasMore)return channels;
     if(page.next<=after)throw Error('Channel catalog did not advance.');
     after=page.next;
@@ -296,7 +268,7 @@ async function publishControls(client,signal,scopeId,operationId,objectRevision,
     await client.bot.replyAction({scopeId,operationId,requestId:controlRequest,change:{kind:'controls',objectRevision,actions:controls}},{signal});
 }
 
-function communityClient(client,root,issuer,call,signal,replyPrivate){
+function communityClient(client,root,call,signal,replyPrivate){
   const channelId=moduleId(call.sourceScopeId,'scope_'),started=performance.now();
   let synced=false;
   const channelScope=id=>{
@@ -309,8 +281,7 @@ function communityClient(client,root,issuer,call,signal,replyPrivate){
     for(const row of page.channels){
       if(row.keyStatus==='available')continue;
       try{
-        if(row.keyStatus==='pending_client_grant' && (!issuer ||
-          !await requestChannelGrant(client,row.scopeId,issuer.issuerIdentity,issuer.issuerDevice,signal)))continue;
+        if(row.keyStatus==='pending_client_grant')continue;
         await client.message.sync(row.scopeId,{catchUp:true,signal});
         refreshed=true;
       }catch(error){
@@ -437,7 +408,6 @@ function communityClient(client,root,issuer,call,signal,replyPrivate){
       const parent=await client.community.ownership(root,{signal});
       const channel=await client.channel.create({requestId,parentScopeId:root,parentRevision:Number(parent.revision),name:args.name,
         description:args.description,nsfw:args.nsfw,private:false,groupId:groupId(args.channel_group_id),position:Number(args.position??0)},{signal});
-      await writeJson(pathToFileURL(path.join(process.env.MORSBOT_DATA_ROOT,'builder-channels',root,channel.scopeId+'.json')),{created:true});
       receipt.channel_id='channel05_'+moduleId(channel.scopeId,'scope_');
       receipt.revision='1';
     }else if(kind==='set_channel_placement'){
@@ -606,15 +576,7 @@ function communityClient(client,root,issuer,call,signal,replyPrivate){
       }
       if(kind!=='posts' || args.channel_id!=='channel05_'+channelId)throw Error('Invalid moderation history target.');
       while(!synced){
-        const sync=()=>client.message.sync(call.sourceScopeId,{signal,catchUp:true});
-        let page;
-        try{page=await sync();}catch(error){
-          if(error.status!==403 || call.sourceScopeId===root)throw error;
-          const device=call.callerDevice ?? (call.callerIdentity===issuer?.issuerIdentity ? issuer.issuerDevice
-            : (await client.identity.get(call.callerIdentity,{signal})).deviceId);
-          if(!await requestChannelGrant(client,call.sourceScopeId,call.callerIdentity,device,signal))throw Error('Grant Morsbot access to this channel, then retry.');
-          page=await sync().catch(error=>{throw Error('Granted channel synchronization failed ('+error.status+').');});
-        }
+        const page=await client.message.sync(call.sourceScopeId,{signal,catchUp:true});
         if(page.status || typeof page.hasMore!=='boolean')throw Error('Channel history is unavailable.');
         synced=!page.hasMore;
         if(performance.now()-started>50000)throw Error('Channel history is still synchronizing. Try again.');
@@ -675,13 +637,13 @@ function communityClient(client,root,issuer,call,signal,replyPrivate){
 }
 
 // A root notification invalidates the roster. Compare only complete pages at one revision.
-export async function consumeMemberChanges(client,root,botIdentity,issuer,signal){
+export async function consumeMemberChanges(client,root,botIdentity,signal){
   // The role module schedules its own work independently of welcome notice delivery.
   newUser.communityChanged(moduleId(root,'scope_'));
   if(!moduleEnabled('welcome-leave'))return;
   const file=pathToFileURL(path.join(process.env.MORSBOT_DATA_ROOT,'member-events',root+'.json'));
   const previous=await readJson(file);
-  const adapter=communityClient(client,root,issuer,{kind:'member-event',sourceScopeId:root,botIdentity},signal);
+  const adapter=communityClient(client,root,{kind:'member-event',sourceScopeId:root,botIdentity},signal);
   async function deliver(snapshot){
     while(snapshot.pending.length){
       const member = snapshot.pending[0];
@@ -718,15 +680,15 @@ export async function consumeMemberChanges(client,root,botIdentity,issuer,signal
   await deliver(snapshot);
 }
 
-export async function startCommunitySchedules(client,root,botIdentity,issuer,signal,log){
-  const adapter=communityClient(client,root,issuer,{kind:'scheduled',sourceScopeId:root,botIdentity},signal);
+export async function startCommunitySchedules(client,root,botIdentity,signal,log){
+  const adapter=communityClient(client,root,{kind:'scheduled',sourceScopeId:root,botIdentity},signal);
   await newUser.start(adapter,{signal,log});
   for(const [name,module] of [['polls',polls],['daily-streak',dailyStreak],['clean-streak',cleanStreak],['leaderboard',leaderboard],['stats',stats],['trials',trials]]){
     if(moduleEnabled(name))await module.start(adapter,{signal,log});
   }
 }
 
-export async function dispatchPrivateCommand(client, call, commands, {signal,root,issuer,receivedAt=performance.now(),watchDisplay} = {}) {
+export async function dispatchPrivateCommand(client, call, commands, {signal,root,receivedAt=performance.now(),watchDisplay} = {}) {
   const command = commands.find(candidate => commandId(candidate.name,candidate.requiredPermissions ?? '0') === call.commandId);
   // Each private invocation scope belongs to exactly one caller. A duplicate
   // delivery retries the same reply operation and cannot widen its audience.
@@ -770,7 +732,7 @@ export async function dispatchPrivateCommand(client, call, commands, {signal,roo
     if(options.channel!==call.sourceScopeId)return replyPrivate('Run this command in the channel you want to clear.');
     options.channel=channelId;
   }
-  const moduleClient=communityClient(client,root,issuer,call,signal,replyPrivate);
+  const moduleClient=communityClient(client,root,call,signal,replyPrivate);
   if(call.kind==='interaction'){
     const source=call.source;
     await client.message.sync(source.scopeId,{catchUp:true,signal});
@@ -845,50 +807,16 @@ function parseArguments(values, definitions) {
   return values;
 }
 
-async function deliverCreatedChannelKeys(client,root,scopeId,signal){
-  const marker=pathToFileURL(path.join(process.env.MORSBOT_DATA_ROOT,'builder-channels',root,scopeId+'.json'));
-  if(!await readJson(marker))return;
-  let after='';
-  do{
-    const page=await client.history.work({scopeId,after},{signal});
-    for(const target of page.work){
-      if(target.keyAvailable)continue;
-      let cursor='';
-      do{
-        const found=await client.prekey.discover({scopeId,ownerDevice:target.deviceId,after:cursor},{signal});
-        const offer=found.offers.find(o=>o.verified && o.ownerIdentity===target.identityId && o.ownerDevice===target.deviceId);
-        if(offer){
-          const requestId=createHash('sha256').update(JSON.stringify(['builder-channel-key',scopeId,offer.prekeyId])).digest('hex').slice(0,32);
-          await client.keys.provision({scopeId,recipientIdentity:target.identityId,recipientDevice:target.deviceId,prekeyId:offer.prekeyId,requestId},{signal});
-          break;
-        }
-        if(found.hasMore && (!found.next || found.next===cursor))throw Error('Channel offer page did not advance.');
-        cursor=found.hasMore?found.next:'';
-      }while(cursor);
-    }
-    if(page.hasMore && (!page.next || page.next===after))throw Error('Channel recipient page did not advance.');
-    after=page.hasMore?page.next:'';
-  }while(after);
-}
-
 export async function consumeChannelChanges(client,root,scopeId,botIdentity,issuer,signal){
   const file=pathToFileURL(path.join(process.env.MORSBOT_DATA_ROOT,'channel-events',root,scopeId+'.json'));
   const checkpoint=await readJson(file);
-  // A key provision wakes the channel after the public catalog already considers it delivered.
-  if(issuer)await requestChannelGrant(client,scopeId,issuer.issuerIdentity,issuer.issuerDevice,signal,true);
-  try{await client.message.sync(scopeId,{catchUp:true,signal});}
-  catch(error){
-    if(error.status!==403 || !issuer)throw error;
-    if(!await requestChannelGrant(client,scopeId,issuer.issuerIdentity,issuer.issuerDevice,signal))return;
-    await client.message.sync(scopeId,{catchUp:true,signal});
-  }
-  await deliverCreatedChannelKeys(client,root,scopeId,signal);
+  await client.message.sync(scopeId,{catchUp:true,signal});
   if(!checkpoint){
     const {localThrough}=await client.message.history({scopeId},{signal});
     await writeJson(file,{through:localThrough});
     return;
   }
-  const adapter=communityClient(client,root,issuer,{kind:'channel-event',sourceScopeId:scopeId,botIdentity,callerIdentity:issuer?.issuerIdentity},signal);
+  const adapter=communityClient(client,root,{kind:'channel-event',sourceScopeId:scopeId,botIdentity,callerIdentity:issuer?.issuerIdentity},signal);
   const channelId=adapter.channelId;
   let after=checkpoint.through,page;
   let received=0;
