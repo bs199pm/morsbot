@@ -77,9 +77,7 @@ try {
     after = page.next;
   } while (after);
   process.send?.({type:'host-pending',communities:pending.map(r=>({scopeId:r.scopeId,name:r.preview?.preview?.name ?? 'New community'}))});
-  for (const community of (await host.client.community.list()).communities) {
-    if (community.kind === 'community' && !pending.some(r=>r.scopeId===community.scopeId)) restored.add(community.scopeId);
-  }
+  let discoverCommunities=true;
   enableCentralCards();
   const commands = [...slashCommands(new MorsbotModule(), {module:'morsbot'}),
     ...slashCommands(music,{module:'music'}),
@@ -237,6 +235,13 @@ try {
           }
           pending.splice(pending.indexOf(request),1);
         }
+        // Finish approved invitations before catalog discovery attempts device enrollment.
+        if(discoverCommunities){
+          for(const community of (await host.client.community.list()).communities){
+            if(community.kind==='community' && !pending.some(r=>r.scopeId===community.scopeId))restored.add(community.scopeId);
+          }
+          discoverCommunities=false;
+        }
         for(const scopeId of restored){
           try {
             await activate(scopeId);
@@ -385,6 +390,7 @@ try {
   if (error.name !== 'AbortError') {
     const frames=String(error.stack ?? '').split('\n').slice(1,9).map(line=>line.trim().match(/^at (?:async )?([\w.$]+) \(/)?.[1]).filter(Boolean);
     terminalLog('Morsbot worker failed', {source:'morsbot.worker',level:'error',fields:{code:error.code ?? error.name,frames,
+      ...(error.diagnosticCode?{diagnosticCode:error.diagnosticCode,operation:error.operation,reference:error.correlation_id}:{}),
       ...(error.accountStage?{accountStage:error.accountStage}:{}),...(Number.isInteger(error.status)?{status:error.status}:{})}});
     process.exitCode = 1;
   }
