@@ -186,6 +186,8 @@ def native(version, offline):
         shutil.copyfileobj(data,sys.stdout.buffer)
 
 def build(version):
+    sys.path.insert(0,str(ROOT.parent/'packaging/macos-desktop'))
+    import zip_cache
     host = os.environ.get('PULCHRA_MAC_SSH_HOST')
     if not host:
         section=(ROOT.parent/'LAN SSH CONNECTIONS.md').read_text(encoding='utf8').partition('## Mac mini')[2].split('\n## ',1)[0]
@@ -219,7 +221,7 @@ def build(version):
         offline=' --offline' if os.environ.get('PULCHRA_OFFLINE')=='1' else ''
         command=('set -eu; work=$(mktemp -d "${TMPDIR:-/tmp}/morsbot-build.XXXXXXXX"); '
                  'trap \'rm -rf "$work"\' EXIT; cd "$work"; tar xzf -; '
-                 f'python3 scripts/package-macos.py --native {version}{offline}')
+                 f'python3 scripts/package-macos.py --native {version}{offline}'+zip_cache.REMEMBER)
         with (stage/'inputs.tgz').open('rb') as source, (stage/'response').open('wb') as result:
             subprocess.run(['ssh','-T','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-o','ConnectTimeout=10',host,command],
                            stdin=source,stdout=result,check=True)
@@ -232,11 +234,11 @@ def build(version):
         subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',ROOT/'scripts/sign-macos.ps1',
                         '-Version',version,'-Zip',stage/name,'-Feed',stage/feed],check=True)
         with tarfile.open(stage/'update-test.tar','w') as tar:
-            for item in (stage/name,stage/feed,ROOT/'scripts/package-macos.py',ROOT/'scripts/check-mac-update.py'):
+            for item in (stage/feed,ROOT/'scripts/package-macos.py',ROOT/'scripts/check-mac-update.py'):
                 tar.add(item,arcname=item.name)
         command=('set -eu; work=$(mktemp -d "${TMPDIR:-/tmp}/morsbot-update.XXXXXXXX"); '
                  'trap \'rm -rf "$work"\' EXIT; cd "$work"; tar xf -; '
-                 f'python3 package-macos.py --check-update {version}')
+                 +zip_cache.restore(host,stage/name,name)+f'python3 package-macos.py --check-update {version}')
         with (stage/'update-test.tar').open('rb') as data:
             subprocess.run(['ssh','-T','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes',host,command],stdin=data,check=True)
         (stage/name).replace(out/name)

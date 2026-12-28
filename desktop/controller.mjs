@@ -418,12 +418,21 @@ export class Controller extends EventEmitter {
         const settings = await this.confirmedSettings();
         host = await startBotHost(settings);
         await connectBotAccount(host.client,settings.account);
-        for (let page=0;page<16;page++) {
-          if (!(await host.client.message.sync(id)).hasMore) break;
-          if (page===15) throw Error('Community is still synchronizing.');
+        try {
+          for (let page=0;page<16;page++) {
+            if (!(await host.client.message.sync(id)).hasMore) break;
+            if (page===15) throw Error('Community is still synchronizing.');
+          }
+          const {revision} = await host.client.community.ownership(id);
+          await host.client.community.leave({requestId:newRequestId(), scopeId:id, revision:Number(revision), successorIdentity:null});
+        } catch(error) {
+          // First sync reports deletion. Later attempts can hit the host's
+          // local deletion marker before sync reaches the server.
+          if (error.status===403) {
+            const {communities}=await host.client.community.list();
+            if (communities.some(row=>row.scopeId===id)) throw error;
+          } else if (error.code!=='scope_deleted') throw error;
         }
-        const {revision} = await host.client.community.ownership(id);
-        await host.client.community.leave({requestId:newRequestId(), scopeId:id, revision:Number(revision), successorIdentity:null});
       }
       this.settings.communities = this.settings.communities.filter(c => c.id !== id);
       await this.history.clear(id);

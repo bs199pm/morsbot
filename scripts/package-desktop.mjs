@@ -19,8 +19,12 @@ const mac = process.platform === 'darwin';
 const platform = mac ? Platform.MAC : Platform.WINDOWS, arch = mac ? Arch.arm64 : Arch.x64;
 const hostTarget = `${platform.nodeName}-${Arch[arch]}`;
 const binary = process.env.PULCHRA_V2_BINARY ?? path.join(root,'bin',Object.keys(hostFilePins(hostTarget))[0]);
-const compiler = spawn(process.execPath, [path.join(root, 'scripts/build.mjs')], {cwd:root, stdio:'inherit', windowsHide:true});
-if((await once(compiler, 'exit'))[0] !== 0) throw new Error('Morsbot compilation failed.');
+// release.mjs has already compiled and tested this snapshot and schedules Linux separately.
+const windowsRelease = !mac && process.argv.includes('--windows-release');
+if(!windowsRelease){
+  const compiler = spawn(process.execPath, [path.join(root, 'scripts/build.mjs')], {cwd:root, stdio:'inherit', windowsHide:true});
+  if((await once(compiler, 'exit'))[0] !== 0) throw new Error('Morsbot compilation failed.');
+}
 await mkdir(path.join(root, '.package-work'), {recursive:true});
 const stage = await mkdtemp(path.join(root, '.package-work/app-'));
 await stageHostFiles(hostTarget,binary,path.join(stage,'bin'));
@@ -84,7 +88,7 @@ await writeFile(path.join(stage, 'package.json'), JSON.stringify({name:'morsbot-
   dependencies:Object.fromEntries(Object.keys(manifest.dependencies).map(name => [name, versions[name]]))}));
 await build({projectDir:stage, targets:platform.createTarget(process.argv.includes('--dir') ? 'dir' : 'nsis', arch), publish:'never', config:desktopPackageConfig(root, output)});
 if(!mac && !process.argv.includes('--dir')){
-  execFileSync('python',['-B','../packaging/linux-desktop/package.py','morsbot',manifest.version,output],{cwd:root,stdio:'inherit'});
+  if(!windowsRelease)execFileSync('python',['-B','../packaging/linux-desktop/package.py','morsbot',manifest.version,output],{cwd:root,stdio:'inherit'});
   execFileSync('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',path.join(root,'scripts/sign-macos.ps1'),
     '-Version',manifest.version,'-Zip',path.join(output,`Morsbot-${manifest.version}-Windows-x64-Setup.exe`),
     '-Feed',path.join(output,'latest.yml')],{stdio:'inherit',windowsHide:true});
