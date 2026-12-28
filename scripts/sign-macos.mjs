@@ -11,7 +11,7 @@ async function loadKey(name) {
 const [version, artifact, feed] = process.argv.slice(2);
 const key = await loadKey('update-ml-dsa-65.pk8');
 const publicKey = await readFile(new URL('../desktop/update-ml-dsa-65.pub', import.meta.url), 'utf8');
-if (key.asymmetricKeyType !== 'ml-dsa-65' || createPublicKey(key).export({format:'pem', type:'spki'}).trim() !== publicKey.trim())
+if (key.asymmetricKeyType !== 'ml-dsa-65' || !createPublicKey(key).equals(createPublicKey(publicKey)))
   throw Error('Incorrect Morsbot release signing key');
 if (['latest.yml','latest-linux.yml'].includes(path.basename(feed))) {
   const {signWindowsFeed} = await import('./sign-windows-feed.mjs');
