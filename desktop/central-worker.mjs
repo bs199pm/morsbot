@@ -97,7 +97,7 @@ try {
   const previousAppearance = new Map();
   const appearanceChanges = new Set();
   const channelChanges = new Set();
-  const channelRoots=new Map(),dirtyChannels=new Set(),pendingNotices=new Set();
+  const channelRoots=new Map(),dirtyChannels=new Set(),pendingNotices=new Map(),dirtyNotices=new Set();
   async function refreshAvatar(scopeId) {
     const {details} = await host.client.community.appearance(scopeId);
     const appearance = {name:details.name, description:details.description, 'theme color':details.themeColor,
@@ -302,8 +302,7 @@ try {
           offerWindows.delete(root);
           if(!signal.aborted)terminalLog('Command offer refresh pending',{source:'morsbot.worker',level:'warn',communityId:root,fields:{code:error.code??error.name,status:error.status}});
         }
-        try{await consumeMemberChanges(host.client,root,identity.identityId,signal);pendingNotices.delete(root);}
-        catch(error){pendingNotices.add(root);if(!signal.aborted)terminalLog('Member notices pending',{source:'morsbot.worker',level:'warn',communityId:root,fields:{code:error.code??error.name}});}
+        dirtyNotices.add(root);
       }
       for (const scopeId of [...appearanceChanges]) {
         appearanceChanges.delete(scopeId);
@@ -363,17 +362,38 @@ try {
             terminalLog(`Received ${received} channel message${received===1?'':'s'}`,
               {source:'morsbot.worker',communityId:root,fields:{event:'channel_messages_received',channelId:id,count:received}});
           }
-          if(pendingNotices.has(root)){
-            await consumeMemberChanges(host.client,root,identity.identityId,signal);
-            pendingNotices.delete(root);
-          }
+          if(pendingNotices.has(root))dirtyNotices.add(root);
         }
         catch(error){if(!signal.aborted && error.status!==403)terminalLog('Channel activity pending',{source:'morsbot.worker',level:'warn',communityId:root,fields:{code:error.code??error.name}});}
       }
 
+      // A removal can leave the notice queued after the final channel event.
+      // Retry the persisted event on the worker loop, never concurrently.
+      for(const root of [...dirtyNotices]){
+        dirtyNotices.delete(root);
+        const retry=pendingNotices.get(root)??{attempts:0};
+        try{
+          await consumeMemberChanges(host.client,root,identity.identityId,signal);
+          clearTimeout(retry.timer);
+          pendingNotices.delete(root);
+        }catch(error){
+          if(signal.aborted)break;
+          pendingNotices.set(root,retry);
+          if(!retry.timer && retry.attempts<4){
+            retry.timer=setTimeout(()=>{
+              retry.timer=undefined;
+              dirtyNotices.add(root);
+              wake();
+            },1000*2**retry.attempts++);
+          }
+          terminalLog('Member notices pending',{source:'morsbot.worker',level:'warn',communityId:root,
+            fields:{code:error.code??error.name,diagnosticCode:error.diagnosticCode,operation:error.operation,reference:error.correlation_id}});
+        }
+      }
     }
   } finally {
     stop();
+    for(const retry of pendingNotices.values())clearTimeout(retry.timer);
     await music.shutdown();
     clearTimeout(admissionTimer);
     for(const timer of presenceTimers.values()) clearTimeout(timer);
