@@ -84,28 +84,40 @@ export async function desktopEditorChecks(task) {
 
 const {runTests}=process.env.PULCHRA_TEST_PROGRESS ?
   await import(pathToFileURL(process.env.PULCHRA_TEST_PROGRESS)) : {};
-function child(command, args, env = {}, group) {
+function child(command, args, env = {}, group, {signal,routed,onFailure}={}) {
   if(runTests && group?.startsWith('test:'))
     return runTests(command,args,{...process.env,...env},group,group==='test:release'?undefined:1,root);
   return new Promise((resolve, reject) => {
-    const proc = spawn(command, args, {cwd: root, windowsHide: true, stdio: 'inherit', env: {...process.env, ...env}});
+    signal?.throwIfAborted();
+    const stdio=onFailure?['inherit','inherit','inherit','ipc']:routed?['pipe','inherit','inherit']:'inherit';
+    const proc = spawn(command, args, {cwd: root, windowsHide: true, stdio, env: {...process.env, ...env}});
+    if(onFailure)proc.on('message',message=>{if(message==='check-failed')onFailure();});
+    if(signal){
+      // The route helper owns its SSH tunnel and must close it itself.
+      const stop=()=>routed?proc.stdin.end():proc.kill();
+      signal.addEventListener('abort',stop,{once:true});
+      proc.once('close',()=>signal.removeEventListener('abort',stop));
+    }
     proc.once('error', reject);
     proc.once('close', code => code === 0 ? resolve() : reject(Error(`${command} ${args.slice(0,3).join(' ')} failed (${code})`)));
   });
 }
 export async function upload(...args) {
+  return uploadAsset(args);
+}
+async function uploadAsset(args,signal) {
   const route = process.env.PULCHRA_UPLOAD_COMMAND;
   if (!route || (await stat(args[3])).size < 32_000_000) {
     console.log('GitHub sending Local');
-    try { return await child('gh',args); }
+    try { return await child('gh',args,{},undefined,{signal}); }
     finally { console.log('GitHub finished Local'); }
   }
   const [command,...prefix] = JSON.parse(route);
   try {
-    await child(command,[...prefix,...args]);
+    await child(command,[...prefix,...args],signal?{PULCHRA_CANCEL_ON_EOF:'1'}:{},undefined,{signal,routed:!!signal});
   } catch (error) {
     // Let the existing inventory check reconcile an uncertain upload first.
-    delete process.env.PULCHRA_UPLOAD_COMMAND;
+    if(!signal?.aborted)delete process.env.PULCHRA_UPLOAD_COMMAND;
     throw error;
   }
 }
@@ -148,6 +160,7 @@ export async function publishBuild(directory, manifest, github = githubClient) {
 }
 
 async function transfer(directory,manifest,assets,github,stage) {
+  stage?.signal.throwIfAborted();
   const tag = `v${manifest.version}`;
   const download = `https://github.com/${repository}/releases/download/${tag}/Morsbot-${manifest.version}-`;
   async function settled(read, ready) {
@@ -193,6 +206,7 @@ async function transfer(directory,manifest,assets,github,stage) {
     if(ready.has(asset))return;
     let existing = remote.find(a => a.name === asset.name);
     for (let attempt=1; ; attempt++) {
+      stage?.signal.throwIfAborted();
       if (existing?.digest === `sha256:${asset.sha256}`) break;
       if (!release.draft) throw new Error('Published release is incomplete or differs from local assets.');
       if (existing) {
@@ -203,10 +217,14 @@ async function transfer(directory,manifest,assets,github,stage) {
         github.gh('api','--method','DELETE',`repos/${repository}/releases/assets/${existing.id}`);
       }
       try {
-        await (github.upload ?? github.gh)('release','upload',tag,path.join(directory,asset.name),'--repo',repository);
+        const args=['release','upload',tag,path.join(directory,asset.name),'--repo',repository];
+        if(stage && github.upload===upload)await uploadAsset(args,stage.signal);
+        else await (github.upload ?? github.gh)(...args);
         break;
       } catch (error) {
+        stage?.signal.throwIfAborted();
         await (github.pause ?? delay)(1000 * 2**(attempt-1));
+        stage?.signal.throwIfAborted();
         existing = github.inventory(endpoint).find(a => a.name === asset.name);
         if (existing?.digest === `sha256:${asset.sha256}`) break;
         if (attempt >= 4) throw error;
@@ -246,16 +264,26 @@ async function verifyPlatform(directory,version,platform){
 }
 
 export function morsbotDraft(queue,directory,version,sourceRevision,github=githubClient){
+  const controller=new AbortController();
+  const {signal}=controller;
   const pending=queue.draftQueue(directory,(assets,report)=>
-    transfer(directory,{version,sourceRevision},assets,github,{...queue,report}),queue.scan);
+    transfer(directory,{version,sourceRevision},assets,github,{...queue,report,signal}),file=>{
+      signal.throwIfAborted();
+      return queue.scan(file);
+    });
   return {
+    cancel:()=>controller.abort(),
     add(platform){
+      if(signal.aborted)return;
       pending.add(platform,async()=>{
         await verifyPlatform(directory,version,platform);
         return describeAssets(directory,platformFiles(version,platform));
       });
     },
-    finish:pending.finish
+    async finish(){
+      try {await pending.finish();}
+      catch(error){if(!signal.aborted)throw error;}
+    }
   };
 }
 
@@ -293,9 +321,18 @@ async function main() {
       const env={MORSBOT_PACKAGE_VERSION:version,MORSBOT_DEFER_CLEANUP:'1',
         MORSBOT_TEST_EXE:path.join(directory,'win-unpacked','Morsbot.exe')};
       const staging=queue && morsbotDraft(queue,directory,version,revision);
+      let failed=false;
+      function stop(){
+        if(failed)return;
+        failed=true;
+        console.log('Release check failed. Cancelling draft uploads and waiting for active checks to exit.');
+        staging?.cancel();
+      }
       async function work(worker,name,command,args){
+        if(failed)return;
         console.log(worker+' starting '+name);
-        await child(command,args,env,name);
+        try {await child(command,args,env,name);}
+        catch(error){stop();throw error;}
         console.log(worker+' completed '+name);
         if(name==='Windows installer')staging?.add('Windows');
         if(name==='package:mac')staging?.add('macOS');
@@ -323,11 +360,13 @@ async function main() {
               async()=>{await task('test:desktop-installer');await task('test:desktop-updates');},
               // Linux reads the completed Windows payload and writes separate assets.
               ()=>work('Docker','Linux package','python',['-B','../packaging/linux-desktop/package.py','morsbot',version,directory]),
-              ()=>child(process.execPath,['scripts/test-live-commands.mjs','--release'],env),
+              ()=>child(process.execPath,['scripts/test-live-commands.mjs','--release'],env,undefined,{onFailure:stop})
+                .catch(error=>{stop();throw error;}),
             ]);
           },
         ]);
       } finally {await staging?.finish();}
+      if(failed)throw Error('Release checks failed. Draft publication cancelled.');
       // The central invite and module fixtures above exercise removal, live controls and profile changes.
       if (git('rev-parse','HEAD') !== revision || git('status','--porcelain')) throw new Error('Source changed during packaging.');
       const assets = await describeAssets(directory,releaseAssets(version));
