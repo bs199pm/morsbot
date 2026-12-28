@@ -89,7 +89,22 @@ function child(command, args, env = {}) {
     proc.once('close', code => code === 0 ? resolve() : reject(Error(`${command} ${args.slice(0,3).join(' ')} failed (${code})`)));
   });
 }
-const upload = (...args) => child('gh', args);
+export async function upload(...args) {
+  const route = process.env.PULCHRA_UPLOAD_COMMAND;
+  if (!route || (await stat(args[3])).size < 32_000_000) {
+    console.log('GitHub sending Local');
+    try { return await child('gh',args); }
+    finally { console.log('GitHub finished Local'); }
+  }
+  const [command,...prefix] = JSON.parse(route);
+  try {
+    await child(command,[...prefix,...args]);
+  } catch (error) {
+    // Let the existing inventory check reconcile an uncertain upload first.
+    delete process.env.PULCHRA_UPLOAD_COMMAND;
+    throw error;
+  }
+}
 const git = (...args) => run('git', args, {capture:true});
 const gh = (...args) => run('gh', args, {capture:true});
 const inventory = endpoint => {
