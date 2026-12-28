@@ -82,7 +82,11 @@ export async function desktopEditorChecks(task) {
   await parallel(['test:desktop-profile','test:desktop-builder','test:desktop-roles'].map(name=>()=>task(name)));
 }
 
-function child(command, args, env = {}) {
+const {runTests}=process.env.PULCHRA_TEST_PROGRESS ?
+  await import(pathToFileURL(process.env.PULCHRA_TEST_PROGRESS)) : {};
+function child(command, args, env = {}, group) {
+  if(runTests && group?.startsWith('test:'))
+    return runTests(command,args,{...process.env,...env},group,group==='test:release'?undefined:1,root);
   return new Promise((resolve, reject) => {
     const proc = spawn(command, args, {cwd: root, windowsHide: true, stdio: 'inherit', env: {...process.env, ...env}});
     proc.once('error', reject);
@@ -291,7 +295,7 @@ async function main() {
       const staging=queue && morsbotDraft(queue,directory,version,revision);
       async function work(worker,name,command,args){
         console.log(worker+' starting '+name);
-        await child(command,args,env);
+        await child(command,args,env,name);
         console.log(worker+' completed '+name);
         if(name==='Windows installer')staging?.add('Windows');
         if(name==='package:mac')staging?.add('macOS');
