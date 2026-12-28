@@ -2,8 +2,9 @@ import yaml from 'js-yaml';
 import {macUpdateMessage, verifyUpdate} from '../desktop/update-signature.mjs';
 import {installerDigest, signedUpdateMessage, windowsUpdateMessage} from '../desktop/windows-update-signature.mjs';
 import {readFile, writeFile, stat, readdir} from 'node:fs/promises';
-import {readFileSync} from 'node:fs';
+import {text} from 'node:stream/consumers';
 import {spawn, spawnSync} from 'node:child_process';
+import {createRequire} from 'node:module';
 import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -74,6 +75,13 @@ async function parallel(jobs, limit = jobs.length) {
   if (failure) throw failure;
 }
 
+export async function desktopEditorChecks(task) {
+  // Electron 44 extracts its runtime on first require. Finish that shared
+  // write before any of the parallel Playwright processes open electron.exe.
+  createRequire(import.meta.url)('electron');
+  await parallel(['test:desktop-profile','test:desktop-builder','test:desktop-roles'].map(name=>()=>task(name)));
+}
+
 function child(command, args, env = {}) {
   return new Promise((resolve, reject) => {
     const proc = spawn(command, args, {cwd: root, windowsHide: true, stdio: 'inherit', env: {...process.env, ...env}});
@@ -104,7 +112,8 @@ function releaseAssets(version) {
   return [installer, installer+'.blockmap', 'latest.yml', `Morsbot-${version}-macOS-arm64.zip`, 'morsbot-mac.json',`Morsbot-${version}-Linux-x64.AppImage`,'latest-linux.yml',`Morsbot-${version}-macOS-arm64.dmg`,`Morsbot-${version}-Linux-x64.deb`];
 }
 
-export async function publishBuild(directory, manifest, github = {gh, upload, inventory, pause:delay}) {
+const githubClient = {gh, upload, inventory, pause:delay, progress: console.log};
+export async function publishBuild(directory, manifest, github = githubClient) {
   if (manifest.repository !== repository || !versionPattern.test(manifest.version) || manifest.version.startsWith('v')
     || !/^[a-f0-9]{40}$/.test(manifest.sourceRevision)) throw new Error('Invalid release manifest.');
   const names = manifest.assets.map(a => a.name);
@@ -116,6 +125,10 @@ export async function publishBuild(directory, manifest, github = {gh, upload, in
   const sums = [...assets,...metadata].map(a => `${a.sha256}  ${a.name}\n`).join('');
   if (await readFile(path.join(directory,'SHA256SUMS'),'utf8') !== sums) throw new Error('Release checksums changed.');
   assets.push(...metadata, ...await describeAssets(directory,['SHA256SUMS']));
+  await transfer(directory,manifest,assets,github);
+}
+
+async function transfer(directory,manifest,assets,github,stage) {
   const tag = `v${manifest.version}`;
   const download = `https://github.com/${repository}/releases/download/${tag}/Morsbot-${manifest.version}-`;
   async function settled(read, ready) {
@@ -137,20 +150,36 @@ export async function publishBuild(directory, manifest, github = {gh, upload, in
         `[Download for Linux](${download}Linux-x64.deb) (64-bit Intel/AMD Ubuntu, Debian or Linux Mint). Open the package, select Install, then launch Morsbot from the applications menu.`,
         `[Portable Linux AppImage](${download}Linux-x64.AppImage) for other x64 distributions. Make it executable before opening.`,
         'Updates use ML-DSA-65. Windows Setup has no Authenticode signature. SHA256SUMS contains the release checksums.',
+        ...(stage ? [stage.marker] : []),
       ].join('\n\n'));
   release = await settled(() => github.inventory('releases').find(r => r.tag_name === tag), Boolean);
   if (release.target_commitish !== manifest.sourceRevision) throw new Error('Release target differs from source.');
+  if(stage && !stage.resumable(release,manifest.sourceRevision))
+    throw Error('Refusing to stage files in an unrelated or completed release.');
+  const allowed = stage ? releaseAssets(manifest.version) : assets.map(a=>a.name);
   const endpoint = `releases/${release.id}/assets`;
   const remote = github.inventory(endpoint);
-  if (remote.some(a => !assets.some(local => local.name === a.name))) throw new Error('Unexpected remote assets.');
+  if (remote.some(a => !allowed.includes(a.name))) throw new Error('Unexpected remote assets.');
+  // A starter can advertise its final size before the upload finishes.
+  const ready = new Set(assets.filter(a => remote.some(r => r.name === a.name && r.digest === 'sha256:'+a.sha256)));
+  const sizes = await Promise.all(assets.map(async a => a.bytes ?? (await stat(path.join(directory,a.name))).size));
+  const total = sizes.reduce((sum,size) => sum+size,0);
+  function report(){
+    const bytes = assets.reduce((sum,a,i) => sum+(ready.has(a)?sizes[i]:0),0);
+    if(stage)return stage.report(ready.size,assets.length,bytes,total);
+    github.progress?.(`GitHub assets: ${ready.size}/${assets.length} ${bytes}/${total}`);
+  }
+  report();
   await parallel(assets.map(asset => async () => {
+    if(ready.has(asset))return;
     let existing = remote.find(a => a.name === asset.name);
     for (let attempt=1; ; attempt++) {
       if (existing?.digest === `sha256:${asset.sha256}`) break;
       if (!release.draft) throw new Error('Published release is incomplete or differs from local assets.');
       if (existing) {
         // Interrupted starter assets may already advertise the full intended size.
-        if (existing.state !== 'starter' || existing.digest || !Number.isSafeInteger(existing.id) || existing.id < 1)
+        const replace = stage && existing.state==='uploaded' && /^sha256:[a-f0-9]{64}$/.test(existing.digest);
+        if ((!replace && (existing.state !== 'starter' || existing.digest)) || !Number.isSafeInteger(existing.id) || existing.id < 1)
           throw new Error(`Uploaded asset differs: ${asset.name}`);
         github.gh('api','--method','DELETE',`repos/${repository}/releases/assets/${existing.id}`);
       }
@@ -165,9 +194,12 @@ export async function publishBuild(directory, manifest, github = {gh, upload, in
         console.warn(`Retrying upload of ${asset.name} (attempt ${attempt+1}/4).`);
       }
     }
+    ready.add(asset);
+    report();
   }), 3);
-  await settled(() => github.inventory(`releases/${release.id}/assets`), rows => rows.length === assets.length
+  await settled(() => github.inventory(`releases/${release.id}/assets`), rows => (stage || rows.length === assets.length)
     && assets.every(a => rows.some(r => r.name === a.name && r.digest === `sha256:${a.sha256}`)));
+  if (stage) return;
   if (release.draft) github.gh('release','edit',tag,'--repo',repository,'--draft=false','--latest');
   const rows = await settled(() => github.inventory('releases'), rows => rows.some(r => r.tag_name === tag && !r.draft));
   const commit = JSON.parse(github.gh('api',`repos/${repository}/commits/${tag}`));
@@ -175,6 +207,39 @@ export async function publishBuild(directory, manifest, github = {gh, upload, in
   for (const old of expiredReleases(rows,tag)) github.gh('release','delete',old.tag_name,'--repo',repository,'--yes','--cleanup-tag');
   console.log(`Published https://github.com/${repository}/releases/tag/${tag}`);
 }
+function platformFiles(version,platform){
+  const [win,block,winFeed,mac,macFeed,linux,linuxFeed,dmg,deb]=releaseAssets(version);
+  return {Windows:[win,winFeed,block],macOS:[mac,macFeed,dmg],Linux:[linux,linuxFeed,deb]}[platform];
+}
+
+async function verifyPlatform(directory,version,platform){
+  const [binary,feed]=platformFiles(version,platform);
+  const raw=await readFile(path.join(directory,feed),'utf8');
+  const info=platform==='macOS'?JSON.parse(raw):yaml.load(raw);
+  if(platform==='macOS')await verifyUpdate(macUpdateMessage(info),info.signature);
+  else {
+    const message=platform==='Linux'?signedUpdateMessage(info,'linux'):windowsUpdateMessage(info);
+    await verifyUpdate(message,info.morsbotSignature);
+    if(info.path!==binary)throw Error('Unexpected signed package name');
+  }
+  if(info.version!==version || await installerDigest(path.join(directory,binary))!==info.sha512)
+    throw Error(platform+' package differs from signed update metadata');
+}
+
+export function morsbotDraft(queue,directory,version,sourceRevision,github=githubClient){
+  const pending=queue.draftQueue(directory,(assets,report)=>
+    transfer(directory,{version,sourceRevision},assets,github,{...queue,report}),queue.scan);
+  return {
+    add(platform){
+      pending.add(platform,async()=>{
+        await verifyPlatform(directory,version,platform);
+        return describeAssets(directory,platformFiles(version,platform));
+      });
+    },
+    finish:pending.finish
+  };
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const waitForFrontend = args.length===2 && args[0]==='--package-only' && args[1]==='--wait-for-frontend';
@@ -197,8 +262,10 @@ async function main() {
     if (resume) console.log(`Resuming verified Morsbot build v${manifest.version} from ${directory}.`);
     if (args[0] !== '--publish-only' && !resume) {
       const pkg = JSON.parse(await readFile(path.join(root,'package.json'),'utf8'));
+      const queue=packageOnly && process.env.PULCHRA_DRAFT_QUEUE
+        ? await import(pathToFileURL(process.env.PULCHRA_DRAFT_QUEUE)) : null;
       const version = await nextBuildVersion(root,[pkg.version, ...git('tag','--list','v*').split(/\r?\n/), ...(previous ? [previous.manifest.version] : []),
-        ...inventory('releases').map(r => r.tag_name), ...inventory('tags').map(t => t.name)]);
+        ...inventory('releases').filter(r=>!queue?.resumable(r,revision)).map(r => r.tag_name), ...inventory('tags').map(t => t.name)]);
       console.log('Building release v' + version);
       directory = distDirectory(root,version);
       const manifestPath = path.join(directory,'release.json');
@@ -206,31 +273,42 @@ async function main() {
       if (!npm) throw new Error('Use npm run release.');
       const env={MORSBOT_PACKAGE_VERSION:version,MORSBOT_DEFER_CLEANUP:'1',
         MORSBOT_TEST_EXE:path.join(directory,'win-unpacked','Morsbot.exe')};
-      const task = name => child(process.execPath,[npm,'run',name],env);
+      const staging=queue && morsbotDraft(queue,directory,version,revision);
+      async function work(worker,name,command,args){
+        console.log(worker+' starting '+name);
+        await child(command,args,env);
+        console.log(worker+' completed '+name);
+        if(name==='Windows installer')staging?.add('Windows');
+        if(name==='package:mac')staging?.add('macOS');
+        if(name==='Linux package')staging?.add('Linux');
+      }
+      const task = name => work(name==='package:mac'?'Mac':'Local',name,process.execPath,[npm,'run',name]);
       await child(process.execPath,['scripts/build.mjs'],env);
       await task('test:release');
-      await parallel(['test:desktop-profile','test:desktop-builder','test:desktop-roles'].map(name=>()=>task(name)));
+      await desktopEditorChecks(task);
       // Build in our isolated snapshot while the frontend still has the GUI.
-      const buildWindows=()=>child(process.execPath,['scripts/package-desktop.mjs','--windows-release'],env);
-      if(waitForFrontend){
-        await buildWindows();
-        console.log('Waiting for frontend packaging');
-        if(readFileSync(0,'utf8')!=='ready')throw Error('Frontend preparation stopped. Cancelling Morsbot packaging.');
-      }
-      await parallel([
-        ()=>task('package:mac'),
-        async()=>{
-          if(!waitForFrontend)await buildWindows();
-          await task('test:desktop-model');
-          await parallel([
-            // The installer compares the whole Morsbot registry before/after.
-            async()=>{await task('test:desktop-installer');await task('test:desktop-updates');},
-            // Linux reads the completed Windows payload and writes separate assets.
-            ()=>child('python',['-B','../packaging/linux-desktop/package.py','morsbot',version,directory],env),
-            ()=>child(process.execPath,['scripts/test-live-commands.mjs','--release'],env),
-          ]);
-        },
-      ]);
+      const buildWindows=()=>work('Local','Windows installer',process.execPath,['scripts/package-desktop.mjs','--windows-release']);
+      try {
+        if(waitForFrontend){
+          await buildWindows();
+          console.log('Waiting for frontend packaging');
+          if(await text(process.stdin)!=='ready')throw Error('Frontend preparation stopped. Cancelling Morsbot packaging.');
+        }
+        await parallel([
+          ()=>task('package:mac'),
+          async()=>{
+            if(!waitForFrontend)await buildWindows();
+            await task('test:desktop-model');
+            await parallel([
+              // The installer compares the whole Morsbot registry before/after.
+              async()=>{await task('test:desktop-installer');await task('test:desktop-updates');},
+              // Linux reads the completed Windows payload and writes separate assets.
+              ()=>work('Docker','Linux package','python',['-B','../packaging/linux-desktop/package.py','morsbot',version,directory]),
+              ()=>child(process.execPath,['scripts/test-live-commands.mjs','--release'],env),
+            ]);
+          },
+        ]);
+      } finally {await staging?.finish();}
       // The central invite and module fixtures above exercise removal, live controls and profile changes.
       if (git('rev-parse','HEAD') !== revision || git('status','--porcelain')) throw new Error('Source changed during packaging.');
       const assets = await describeAssets(directory,releaseAssets(version));
@@ -241,19 +319,7 @@ async function main() {
       await cleanDist(root,version,{preserveRelease:true});
     }
     if (!manifest || (!resume && manifest.sourceRevision !== revision)) throw new Error('No verified build for current source. Run npm run release.');
-    const win = yaml.load(await readFile(path.join(directory,'latest.yml'),'utf8'));
-    const mac = JSON.parse(await readFile(path.join(directory,'morsbot-mac.json'),'utf8'));
-    const linux=yaml.load(await readFile(path.join(directory,'latest-linux.yml'),'utf8'));
-    await verifyUpdate(signedUpdateMessage(linux,'linux'),linux.morsbotSignature);
-    if(linux.version!==manifest.version || await installerDigest(path.join(directory,linux.path))!==linux.sha512)
-      throw Error('Linux package differs from signed update metadata');
-    await verifyUpdate(windowsUpdateMessage(win),win.morsbotSignature);
-    await verifyUpdate(macUpdateMessage(mac),mac.signature);
-    const [installer,,,archive] = releaseAssets(manifest.version);
-    if (win.version !== manifest.version || mac.version !== manifest.version || win.files[0].url !== installer ||
-        await installerDigest(path.join(directory,installer)) !== win.sha512 ||
-        await installerDigest(path.join(directory,archive)) !== mac.sha512)
-      throw Error('Release packages differ from signed update metadata');
+    for(const platform of ['Windows','macOS','Linux'])await verifyPlatform(directory,manifest.version,platform);
     if (packageOnly) console.log(`Verified Morsbot build saved in ${directory}. Publish later with npm run publish.`);
     else await publishBuild(directory,manifest);
   } finally {await releaseLock();}
