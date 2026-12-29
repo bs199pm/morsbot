@@ -123,8 +123,21 @@ async function uploadAsset(args,signal) {
 }
 const git = (...args) => run('git', args, {capture:true});
 const gh = (...args) => run('gh', args, {capture:true});
+// Retry only read-only inventory queries. A failed write can already have committed.
+export function readGithubApi(args, execute=spawnSync, pause=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms)) {
+  for(let attempt=1; ; attempt++){
+    const result=execute('gh',['api',...args],{cwd:root,windowsHide:true,encoding:'utf8',maxBuffer:16*1024*1024});
+    if(result.error)throw result.error;
+    if(result.status===0)return result.stdout;
+    const reason=result.stderr?.trim() || 'No response';
+    if(attempt>=3 || !/error connecting to api\.github\.com|could not resolve host|i\/o timeout|connection reset by peer/i.test(reason))
+      throw Error('GitHub inventory read failed: '+reason);
+    console.warn('GitHub connection failed. Retrying inventory read ('+attempt+'/2).');
+    pause(attempt*1000);
+  }
+}
 const inventory = endpoint => {
-  const pages = JSON.parse(gh('api', `repos/${repository}/${endpoint}?per_page=100`, '--paginate', '--slurp'));
+  const pages = JSON.parse(readGithubApi([`repos/${repository}/${endpoint}?per_page=100`, '--paginate', '--slurp']));
   if (!Array.isArray(pages) || !pages.every(Array.isArray)) throw new Error('Invalid GitHub inventory.');
   return pages.flat();
 };
@@ -321,6 +334,9 @@ async function main() {
       const env={MORSBOT_PACKAGE_VERSION:version,MORSBOT_DEFER_CLEANUP:'1',
         MORSBOT_TEST_EXE:path.join(directory,'win-unpacked','Morsbot.exe')};
       const staging=queue && morsbotDraft(queue,directory,version,revision);
+      const cache=queue && process.env.PULCHRA_CHECKPOINTS
+        ? (await import(process.env.PULCHRA_CHECKPOINTS)).checkpoints('morsbot',version) : null;
+      const step=cache?.run ?? ((name,work)=>work());
       let failed=false;
       function stop(){
         if(failed)return;
@@ -331,15 +347,21 @@ async function main() {
       async function work(worker,name,command,args){
         if(failed)return;
         console.log(worker+' starting '+name);
-        try {await child(command,args,env,name);}
+        const platform={'Windows installer':'Windows','package:mac':'macOS','Linux package':'Linux'}[name];
+        const files=platform ? platformFiles(version,platform).map(file=>path.join(directory,file)) : [];
+        if(platform==='Windows')files.push(path.join(directory,'win-unpacked'));
+        try {
+          const dependency=platform==='Linux' || name==='test:desktop-model' ||
+            name==='test:desktop-installer' || name==='test:desktop-updates' ? env.MORSBOT_WINDOWS_DIGEST : undefined;
+          const digest=await step(name,()=>child(command,args,env,name),files,platform?'product':'test',dependency);
+          if(platform==='Windows' && digest)env.MORSBOT_WINDOWS_DIGEST=digest;
+        }
         catch(error){stop();throw error;}
         console.log(worker+' completed '+name);
-        if(name==='Windows installer')staging?.add('Windows');
-        if(name==='package:mac')staging?.add('macOS');
-        if(name==='Linux package')staging?.add('Linux');
+        if(platform)staging?.add(platform);
       }
       const task = name => work(name==='package:mac'?'Mac':'Local',name,process.execPath,[npm,'run',name]);
-      await child(process.execPath,['scripts/build.mjs'],env);
+      await step('Compile Morsbot',()=>child(process.execPath,['scripts/build.mjs'],env),['.build'],'product');
       await task('test:release');
       await desktopEditorChecks(task);
       // Build in our isolated snapshot while the frontend still has the GUI.
