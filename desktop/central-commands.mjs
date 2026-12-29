@@ -186,7 +186,7 @@ export async function publishInitialCatalog(client, scopeId, installation, comma
   }
   const scope=installationPrekeyScope(scopeId,installationId),window=commandOfferWindow();
   let cache=offerWindows.get(client);
-  if(cache?.window!==window){cache={window,issued:new Set()};offerWindows.set(client,cache);}
+  if(cache?.window!==window){cache={window,issued:new Set(),denied:new Map()};offerWindows.set(client,cache);}
   let deniedOffer;
   let after='';
   do {
@@ -198,10 +198,12 @@ export async function publishInitialCatalog(client, scopeId, installation, comma
       if(!device)continue;
       const requestId=createHash('sha256').update(JSON.stringify(['morsbot/resume-offer/v1',scope,device,window])).digest('hex').slice(0,32);
       if(cache.issued.has(requestId))continue;
+      if(cache.denied.has(requestId)){deniedOffer=cache.denied.get(requestId);continue;}
       try {
         await client.prekey.publish({scopeId:scope,requestId,senderIdentity:member.identityId,senderDevice:device});
       } catch(error) {
         if(error.status!==403)throw error;
+        cache.denied.set(requestId,error);
         deniedOffer=error;
         continue;
       }
@@ -210,8 +212,48 @@ export async function publishInitialCatalog(client, scopeId, installation, comma
     if(page.hasMore && (!page.next || page.next===after))throw Error('Member roster did not advance.');
     after=page.hasMore?page.next:'';
   }while(after);
-  if(deniedOffer)throw deniedOffer;
+  if(deniedOffer)return {deniedOffer};
   return 'available';
+}
+
+// Presence renews much more frequently than command offers. A rejected
+// recipient must not invalidate a successful catalog or other recipients.
+export function commandOfferRefresher(client,botIdentity,commands,issuers,signal,log=terminalLog) {
+  const states=new Map();
+  return async (scopeId,changed=false)=>{
+    const window=commandOfferWindow();
+    const previous=states.get(scopeId);
+    if(signal.aborted || Date.now()<previous?.retryAt || (!changed && previous?.window===window))return;
+    let stage='installation check',failure,delay=0;
+    try {
+      const installation=await client.bot.inspect({scopeId,botIdentity},{signal});
+      if(!installation.active){states.delete(scopeId);return;}
+      stage='command catalog';
+      const result=await publishInitialCatalog(client,scopeId,installation,commands,issuers.get(scopeId));
+      if(result.deniedOffer){
+        stage='device offer';
+        failure=result.deniedOffer;
+      }
+    } catch(error) {
+      failure=error;
+      delay=Math.min(240000,(previous?.delay || 15000)*2);
+    }
+    if(signal.aborted)return;
+    const context={source:'morsbot.worker',communityId:scopeId};
+    if(!failure){
+      states.set(scopeId,{window});
+      if(previous?.issue)log('Command offers are available again.',{...context,level:'info'});
+      return;
+    }
+    const {status,diagnosticCode,code,correlation_id,operation}=failure;
+    const reason=diagnosticCode || (status ? 'HTTP '+status : code || failure.name);
+    const issue=stage+' '+reason;
+    states.set(scopeId,{window:delay?undefined:window,retryAt:Date.now()+delay,delay,issue});
+    if(previous?.issue===issue)return;
+    const message=delay ? 'Command offers unavailable during '+stage : 'Command offer rejected for one or more devices';
+    log(`${message} (${reason}). Retrying automatically.`,{...context,level:'warn',
+      fields:{stage,code,status,diagnosticCode,operation,correlation_id}});
+  };
 }
 
 /** Only describe calls that the bot's own unlocked host can currently open. */

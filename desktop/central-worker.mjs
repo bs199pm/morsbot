@@ -5,7 +5,7 @@ import {newUser,communityBuilder,dailyStreak, levels, trials, cleanStreak, morsR
 import {reloadControls, commandEnabled} from '../.build/modules/global-controls.js';
 import {terminalLog,withLogContext} from '@pulchra/standard-library/logging';
 import {startBotHost, connectBotAccount} from './central-account.mjs';
-import {commandOfferWindow,listCommunityChannels,startCommunitySchedules,consumeMemberChanges,consumeChannelChanges, dispatchPrivateCommand, publishInitialCatalog, replenishCommandPrekey, installationPrekeyScope} from './central-commands.mjs';
+import {commandOfferRefresher,listCommunityChannels,startCommunitySchedules,consumeMemberChanges,consumeChannelChanges, dispatchPrivateCommand, replenishCommandPrekey, installationPrekeyScope} from './central-commands.mjs';
 import {newRequestId} from '@pulchra/standard-library';
 import {publishSavedProfile} from './profile.mjs';
 import {requestBotAdmission, checkBotAdmission} from './central-invitation.mjs';
@@ -94,7 +94,7 @@ try {
     ...slashCommands(dailyStreak,{module:'daily-streak'}),
     ...slashCommands(levels,{module:'levels'})];
   const scopes = new Map();
-  const offerWindows = new Map();
+  const refreshOffers=commandOfferRefresher(host.client,identity.identityId,commands,issuers,lifetime.signal);
   const avatarIds = new Map();
   const previousAppearance = new Map();
   const appearanceChanges = new Set();
@@ -293,17 +293,7 @@ try {
           }
         }
         catch(error){if(!signal.aborted)terminalLog('Channel key delivery pending',{source:'morsbot.worker',level:'warn',communityId:root,fields:{code:error.code ?? error.name}});}
-        try{
-          const installation=await host.client.bot.inspect({scopeId:root,botIdentity:identity.identityId},{signal});
-          if(installation.active){
-            const window=commandOfferWindow();
-            await publishInitialCatalog(host.client,root,installation,commands,issuers.get(root));
-            offerWindows.set(root,window);
-          }
-        }catch(error){
-          offerWindows.delete(root);
-          if(!signal.aborted)terminalLog('Command offer refresh pending',{source:'morsbot.worker',level:'warn',communityId:root,fields:{code:error.code??error.name,status:error.status}});
-        }
+        await refreshOffers(root,true);
         dirtyNotices.add(root);
       }
       for (const scopeId of [...appearanceChanges]) {
@@ -340,18 +330,7 @@ try {
           if(error.status===503 && !signal.aborted) presenceTimers.set(accountId,setTimeout(()=>{renewPresence.add(accountId);wake();},2000));
           continue;
         }
-        for(const scopeId of scopes.keys()){
-        const window=commandOfferWindow();
-        if(offerWindows.get(scopeId)!==window){
-          try{
-            const installation=await host.client.bot.inspect({scopeId,botIdentity:identity.identityId},{signal});
-            if(installation.active)await publishInitialCatalog(host.client,scopeId,installation,commands,issuers.get(scopeId));
-            offerWindows.set(scopeId,window);
-          }catch(error){
-            if(!signal.aborted)terminalLog('Command offer renewal pending',{source:'morsbot.worker',level:'warn',communityId:scopeId,fields:{code:error.code??error.name}});
-          }
-        }
-      }
+        for(const scopeId of scopes.keys())await refreshOffers(scopeId);
       }
       for(const id of [...dirtyChannels]){
         dirtyChannels.delete(id);

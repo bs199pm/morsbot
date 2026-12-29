@@ -61,7 +61,7 @@ async function install(app, file, info) {
   }
 }
 
-export function startMacUpdates({version, executable, isBusy, onError, get=download}) {
+export function startMacUpdates({version, executable, isBusy, onError, onInstall, get=download}) {
   const app = path.resolve(path.dirname(executable),'../..');
   let checking=false, stopped=false, installing=false;
   async function check() {
@@ -87,6 +87,7 @@ export function startMacUpdates({version, executable, isBusy, onError, get=downl
       if (size!==info.size || hash.digest('base64')!==info.sha512) throw Error('Mac archive differs from signed release');
       if (stopped || isBusy()) return;
       installing=true;
+      onInstall?.(info.version);
       await install(app,file,info);
     } catch(error) {onError(error);}
     finally {

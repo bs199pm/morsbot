@@ -33,7 +33,7 @@ export function startAutomaticUpdates({updater,prepareInstall,onError,intervalMs
       if(!result?.isUpdateAvailable||stopped)return;
       await download(updater,result.updateInfo);
       if(stopped)return;
-      await prepareInstall();
+      await prepareInstall(result.updateInfo?.version);
       updater.quitAndInstall(true,true);
     } catch(error) {onError(error);}
     finally {checking=false;}
