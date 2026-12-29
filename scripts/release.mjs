@@ -2,7 +2,6 @@ import yaml from 'js-yaml';
 import {macUpdateMessage, verifyUpdate} from '../desktop/update-signature.mjs';
 import {installerDigest, signedUpdateMessage, windowsUpdateMessage} from '../desktop/windows-update-signature.mjs';
 import {readFile, writeFile, stat, readdir} from 'node:fs/promises';
-import {text} from 'node:stream/consumers';
 import {spawn, spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import path from 'node:path';
@@ -302,8 +301,6 @@ export function morsbotDraft(queue,directory,version,sourceRevision,github=githu
 
 async function main() {
   const args = process.argv.slice(2);
-  const waitForFrontend = args.length===2 && args[0]==='--package-only' && args[1]==='--wait-for-frontend';
-  if(waitForFrontend)args.pop();
   if (args.length > 1 || (args.length && !['--publish-only', '--package-only'].includes(args[0]))) throw new Error('Use npm run release [-- --package-only] or npm run publish.');
   const packageOnly = args[0] === '--package-only';
   if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('Releases require Windows x64.');
@@ -364,18 +361,12 @@ async function main() {
       await step('Compile Morsbot',()=>child(process.execPath,['scripts/build.mjs'],env),['.build'],'product');
       await task('test:release');
       await desktopEditorChecks(task);
-      // Build in our isolated snapshot while the frontend still has the GUI.
       const buildWindows=()=>work('Local','Windows installer',process.execPath,['scripts/package-desktop.mjs','--windows-release']);
       try {
-        if(waitForFrontend){
-          await buildWindows();
-          console.log('Waiting for frontend packaging');
-          if(await text(process.stdin)!=='ready')throw Error('Frontend preparation stopped. Cancelling Morsbot packaging.');
-        }
         await parallel([
           ()=>task('package:mac'),
           async()=>{
-            if(!waitForFrontend)await buildWindows();
+            await buildWindows();
             await task('test:desktop-model');
             await parallel([
               // The installer compares the whole Morsbot registry before/after.
