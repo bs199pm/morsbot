@@ -71,7 +71,9 @@ try {
     for (const request of page.items) {
       if (request.observedStatus === 'rejected') continue;
       if (request.preview?.scopeId === request.scopeId) issuers.set(request.scopeId,request.preview);
-      if (request.keyStatus === 'ready') { restored.add(request.scopeId); continue; }
+      // Completed invitations survive deletion. Restore current memberships
+      // from community.list() below, which excludes deleted communities.
+      if (request.keyStatus === 'ready') continue;
       pending.push({...request});
     }
     after = page.next;
