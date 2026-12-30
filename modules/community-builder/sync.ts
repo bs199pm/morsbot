@@ -135,7 +135,8 @@ export class CommunitySync {
             const checks = [!!row, !!row && group !== undefined && row.channel_group_id === (group?.channel_group_id ?? null),
               !!row && row.position === String(position)];
             for (const [key, actual] of [['description', row?.description], ['mentionColor', current?.mention_color],
-              ['nsfw', row?.nsfw], ['nsfwMessage', current?.nsfw_message], ['vc', current?.calling_enabled]] as const) {
+              ['nsfw', row?.nsfw], ['nsfwMessage', current?.nsfw_message], ['vc', current?.calling_enabled],
+              ['historyDays', current?.history_days], ['captureProtection', current?.capture_protection], ['slowmodeSeconds', current?.slowmode_seconds]] as const) {
               const expected = channel.settings[key];
               if (typeof expected === 'string' ? !!nonblank(expected) : expected !== undefined) {
                 checks.push(!!row && (key === 'mentionColor' ? String(expected).toLowerCase() : expected) === actual);
@@ -352,7 +353,7 @@ export class CommunitySync {
         const receipt = await this.command('create_channel', {...args,position});
         this.created++;
         row = {...args, channel_id:receipt.channel_id,revision:receipt.revision, position:String(position)};
-        settings.set(row.channel_id, {channel_id:row.channel_id, icon: null, icon_still: null, calling_enabled: true, nsfw_message: '', mention_color: null});
+        settings.set(row.channel_id, {channel_id:row.channel_id, history_days:null, capture_protection:false, slowmode_seconds:0, icon: null, icon_still: null, calling_enabled: true, nsfw_message: '', mention_color: null});
       }
       const moved = row.channel_group_id !== groupId || row.position !== String(position);
       if (moved) {
@@ -519,6 +520,9 @@ export class CommunitySync {
   private desiredSettings(row: Row, current: Row, spec: ChannelSpec): Row {
     return {name: row.name, description: nonblank(spec.description) ?? row.description, nsfw: spec.nsfw ?? row.nsfw,
       minimum_role: row.minimum_role, icon: current.icon, icon_still: current.icon_still, mention_color: nonblank(spec.mentionColor)?.toLowerCase() ?? current.mention_color,
+      ...(spec.historyDays === undefined ? {} : {history_days: spec.historyDays}),
+      ...(spec.captureProtection === undefined ? {} : {capture_protection: spec.captureProtection}),
+      ...(spec.slowmodeSeconds === undefined ? {} : {slowmode_seconds: spec.slowmodeSeconds}),
       calling_enabled: spec.vc ?? current.calling_enabled, nsfw_message: nonblank(spec.nsfwMessage) ?? current.nsfw_message};
   }
   private async roles() {

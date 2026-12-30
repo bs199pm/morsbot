@@ -410,6 +410,7 @@ function communityClient(client,root,call,signal,replyPrivate){
     return {kind:'saved',version,catalog_revision:revision,policy_revision:revision,operation_id:op.operation_id};
   }
   const settingsRow=row=>({channel_id:'channel05_'+row.id,calling_enabled:row.callingEnabled,mention_color:row.mentionColor??null,
+    history_days:row.historyDays??null,capture_protection:row.captureProtection??false,slowmode_seconds:row.slowmodeSeconds,
     nsfw_message:row.nsfwMessage,icon:row.iconFileId??null,icon_still:row.iconStillFileId??null});
   const groupId=value=>{
     if(value===null)return null;
@@ -430,7 +431,9 @@ function communityClient(client,root,call,signal,replyPrivate){
     const row=rows[0];
     await client.channel.setMetadata({requestId:request.operation_id.slice(5,37),scopeId:row.scopeId,revision:Number(request.expected_revision),
       details:{name:request.name,description:request.description??'',nsfw:request.nsfw,nsfwMessage:request.nsfw_message,mentionColor:request.mention_color,
-        iconFileId:request.icon,iconStillFileId:request.icon_still,callingEnabled:request.calling_enabled,slowmodeSeconds:row.slowmodeSeconds}},{signal});
+        iconFileId:request.icon,iconStillFileId:request.icon_still,callingEnabled:request.calling_enabled,
+        historyDays:request.history_days===undefined ? row.historyDays??null : request.history_days,
+        captureProtection:request.capture_protection??row.captureProtection??false,slowmodeSeconds:request.slowmode_seconds??row.slowmodeSeconds}},{signal});
     return {kind:'saved'};
   };
   const command=async({kind,args})=>{
