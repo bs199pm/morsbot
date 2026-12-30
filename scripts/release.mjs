@@ -299,6 +299,13 @@ export function morsbotDraft(queue,directory,version,sourceRevision,github=githu
   };
 }
 
+export function canResumeDraft(manifest,revision,cache,diff=git,lookup=inventory) {
+  if(cache && !cache.hit('Verified draft',manifest))return false;
+  const draft = manifest && /^[a-f0-9]{40}$/.test(manifest.sourceRevision) &&
+    lookup('releases').find(r => r.draft && r.tag_name === `v${manifest.version}` && r.target_commitish === manifest.sourceRevision);
+  return draft && !diff('diff','--name-only',manifest.sourceRevision,revision,'--','.',':(exclude)scripts/release.mjs',':(exclude)test/release.test.mjs');
+}
+
 async function main() {
   const args = process.argv.slice(2);
   if (args.length > 1 || (args.length && !['--publish-only', '--package-only'].includes(args[0]))) throw new Error('Use npm run release [-- --package-only] or npm run publish.');
@@ -312,10 +319,9 @@ async function main() {
     if (JSON.parse(gh('api',`repos/${repository}/commits/${revision}`)).sha !== revision) throw new Error('Push source before releasing.');
     const previous = await latestLocalRelease(root);
     let directory = previous?.directory, manifest = previous?.manifest;
-    // Resume a verified draft even when only the publisher and its tests were fixed.
-    const draft = manifest && /^[a-f0-9]{40}$/.test(manifest.sourceRevision) &&
-      inventory('releases').find(r => r.draft && r.tag_name === `v${manifest.version}` && r.target_commitish === manifest.sourceRevision);
-    const resume = draft && !git('diff','--name-only',manifest.sourceRevision,revision,'--','.',':(exclude)scripts/release.mjs',':(exclude)test/release.test.mjs');
+    const checkpointModule=packageOnly && process.env.PULCHRA_DRAFT_QUEUE && process.env.PULCHRA_CHECKPOINTS
+      ? await import(process.env.PULCHRA_CHECKPOINTS) : null;
+    const resume = canResumeDraft(manifest,revision,manifest && checkpointModule?.checkpoints('morsbot',manifest.version));
     if (resume) console.log(`Resuming verified Morsbot build v${manifest.version} from ${directory}.`);
     if (args[0] !== '--publish-only' && !resume) {
       const pkg = JSON.parse(await readFile(path.join(root,'package.json'),'utf8'));
@@ -331,8 +337,7 @@ async function main() {
       const env={MORSBOT_PACKAGE_VERSION:version,MORSBOT_DEFER_CLEANUP:'1',
         MORSBOT_TEST_EXE:path.join(directory,'win-unpacked','Morsbot.exe')};
       const staging=queue && morsbotDraft(queue,directory,version,revision);
-      const cache=queue && process.env.PULCHRA_CHECKPOINTS
-        ? (await import(process.env.PULCHRA_CHECKPOINTS)).checkpoints('morsbot',version) : null;
+      const cache=checkpointModule?.checkpoints('morsbot',version);
       const step=cache?.run ?? ((name,work)=>work());
       let failed=false;
       function stop(){
@@ -391,6 +396,7 @@ async function main() {
     }
     if (!manifest || (!resume && manifest.sourceRevision !== revision)) throw new Error('No verified build for current source. Run npm run release.');
     for(const platform of ['Windows','macOS','Linux'])await verifyPlatform(directory,manifest.version,platform);
+    if(!resume)checkpointModule?.checkpoints('morsbot',manifest.version).record('Verified draft',manifest);
     if (packageOnly) console.log(`Verified Morsbot build saved in ${directory}. Publish later with npm run publish.`);
     else await publishBuild(directory,manifest);
   } finally {await releaseLock();}
