@@ -525,7 +525,7 @@ function communityClient(client,root,call,signal,replyPrivate){
     channel:{listCommunity:channelPage,settings,
       retention:async id=>{
         const scopeId=channelScope(id);
-        await client.message.sync(scopeId,{catchUp:true,signal});
+        // The host syncs through the last page before reading the policy.
         const policy=await client.channel.retention(scopeId,{signal});
         if(policy.days===undefined)throw Error('Incomplete channel retention policy.');
         return policy;
@@ -592,7 +592,7 @@ function communityClient(client,root,call,signal,replyPrivate){
       if(kind==='channels'){
         const page=await channelPage(args.page.cursor);
         if(page.pending)throw Error('Wait for channel access before syncing the channel directory.');
-        return {kind,args:{value:{rows:page.channels.map(row=>({channel_id:'channel05_'+row.id,
+        return {kind,args:{value:{rows:page.channels.map(row=>({channel_id:'channel05_'+row.id,settings:settingsRow(row),
           channel_group_id:row.groupId?'channel_group05_'+row.groupId.slice(3).padStart(64,'0'):null,name:row.name,description:row.description,
           revision:row.revision,position:String(row.position),nsfw:row.nsfw,minimum_role:'member'})),next_cursor:page.nextCursor}}};
       }
@@ -675,9 +675,12 @@ function communityClient(client,root,call,signal,replyPrivate){
       }
       return client.message.remove({requestId:options.operationId.slice(0,32),scopeId,
         operationId:encodedId('op_',Buffer.from(id,'hex')),objectRevision},{signal}).catch(error=>{if(error.status===403)throw Error('The host denied deletion of the selected message.');throw error;});
-    },editPrivateReply:(id,original,content,options)=>{
+    },editPrivateReply:async(id,original,content,options)=>{
       if(id!==original || options.channelId!==channelId)throw Error('Invalid private reply target.');
-      return client.message.edit({requestId:options.operationId.slice(0,32),scopeId:call.scopeId,operationId:id,objectRevision:1,text:content.text},{signal});
+      const card=content.embedHtml && prepareCard(JSON.parse(content.embedHtml),content.text??'',encodedId);
+      const result=await client.message.edit({requestId:options.operationId.slice(0,32),scopeId:call.scopeId,operationId:id,objectRevision:1,text:card?card.text:content.text},{signal});
+      if(card)await publishControls(client,signal,call.scopeId,id,Number(result.objectRevision),card.controls);
+      return result;
     }}};
 }
 
@@ -752,7 +755,7 @@ export async function dispatchPrivateCommand(client, call, commands, {signal,roo
       const operationId=encodedId('op_',Buffer.from(receipt.operationId,'base64'));
       watchDisplay(call.scopeId,operationId,displayed,root,attribution);
     }
-    return receipt;
+    return {...receipt,id:encodedId('op_',Buffer.from(receipt.operationId,'base64'))};
   };
   if (call.kind==='command' && !command) return replyPrivate('This command is no longer available.');
   let options, requestToReceivedMs = null;

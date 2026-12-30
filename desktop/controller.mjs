@@ -99,8 +99,8 @@ export class Controller extends EventEmitter {
         if(reset===true || !this.queueEntries.has(record.communityId)) this.queueEntries.set(record.communityId,new Map());
         const entries=this.queueEntries.get(record.communityId);
         for(const item of Array.isArray(queued)?queued:[]) {
-          if(!item || typeof item.id!=='string' || !/^[a-f0-9]{64}$/.test(item.id) || typeof item.command!=='string'
-            || !Number.isSafeInteger(item.expiresAt) || item.expiresAt<0 || item.expiresAt>8640000000000000) continue;
+          if(!item || typeof item.id!=='string' || !/^(?:[a-f0-9]{64}|scope_[a-z2-7]{51}[aq])$/.test(item.id) || typeof item.command!=='string'
+            || (item.expiresAt!==null && (!Number.isSafeInteger(item.expiresAt) || item.expiresAt<0 || item.expiresAt>8640000000000000))) continue;
           const existing=entries.has(item.id);
           const requestedAt=Number.isSafeInteger(item.requestedAt)&&item.requestedAt>=0&&item.requestedAt<=8640000000000000?item.requestedAt:null;
           entries.set(item.id,{id:item.id,communityId:record.communityId,command:item.command,requestedAt,expiresAt:item.expiresAt});

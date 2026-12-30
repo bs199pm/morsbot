@@ -5,7 +5,7 @@ import {newUser,communityBuilder,dailyStreak, levels, trials, cleanStreak, morsR
 import {reloadControls, commandEnabled} from '../.build/modules/global-controls.js';
 import {terminalLog,withLogContext} from '@pulchra/standard-library/logging';
 import {startBotHost, connectBotAccount} from './central-account.mjs';
-import {commandOfferRefresher,listCommunityChannels,startCommunitySchedules,consumeMemberChanges,consumeChannelChanges, dispatchPrivateCommand, replenishCommandPrekey, installationPrekeyScope} from './central-commands.mjs';
+import {commandCatalog,commandOfferRefresher,listCommunityChannels,startCommunitySchedules,consumeMemberChanges,consumeChannelChanges, dispatchPrivateCommand, replenishCommandPrekey, installationPrekeyScope} from './central-commands.mjs';
 import {newRequestId} from '@pulchra/standard-library';
 import {publishSavedProfile} from './profile.mjs';
 import {requestBotAdmission, checkBotAdmission} from './central-invitation.mjs';
@@ -151,11 +151,12 @@ try {
     wake();
   }
   const commandReaders=new Map();
+  const commandNames=new Map(commandCatalog(commands).map(c=>[c.commandId,c.name]));
   const consumedOffers=new Map();
   async function watchCommands(scope,keyScope,signal){
-    await readCommandStream(host.client,scope,{signal,
-      dispatch:async call=>{
-        const receivedAt=performance.now();
+    await readCommandStream(host.client,scope,{signal,commandNames,
+      onQueue:fields=>terminalLog('Command queue sample',{source:'sdk.command_queue',communityId:scope,fields}),
+      dispatch:async (call,receivedAt)=>{
         process.send?.({type:'metrics',events:1});
         await dispatchPrivateCommand(host.client, call, commands.filter(c=>commandEnabled(c.module,c.name)), {signal,root:scope,receivedAt,watchDisplay});
       },consumed:call=>{

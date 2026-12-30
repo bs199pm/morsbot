@@ -126,6 +126,16 @@ export class CommunitySync {
         const settings = await this.readSettings(state.channels);
         const anonymousNames = new Set(this.setup.categories.flatMap(group => group.channels.filter(channel => channel.settings.anon).map(channel => channel.name)));
         const anonymous = await this.readAnonymousSettings(state.channels.filter(row => anonymousNames.has(row.name)));
+        const retention = new Map<string, number | null>();
+        const configured = this.setup.categories.flatMap(group => group.channels)
+          .filter(channel => channel.settings.retentionDays !== undefined)
+          .map(channel => unique(state.channels, channel.name, 'channels')).filter(Boolean);
+        // Only overlap independent reads. Writes still use fresh revisions in order.
+        for (let i = 0; i < configured.length; i += 4) {
+          await Promise.all(configured.slice(i, i + 4).map(async row => {
+            retention.set(row.channel_id, (await this.client.channel.retention(row.channel_id)).days);
+          }));
+        }
         for (const spec of this.setup.categories) {
           const group = spec.name === 'Uncategorized' ? null : unique(state.groups, spec.name, 'categories');
           for (const [position, channel] of spec.channels.entries()) {
@@ -143,7 +153,7 @@ export class CommunitySync {
               }
             }
             if (channel.settings.retentionDays !== undefined) {
-              checks.push(!!row && (await this.client.channel.retention(row.channel_id)).days === channel.settings.retentionDays);
+              checks.push(!!row && retention.get(row.channel_id) === channel.settings.retentionDays);
             }
             if (channel.settings.anon) checks.push(!!row && !!anonymous.get(row.channel_id));
             if (image) {
@@ -476,6 +486,11 @@ export class CommunitySync {
   }
   private async readSettings(channels: Row[]): Promise<Map<string, Row>> {
     const settings = new Map<string, Row>();
+    channels = channels.filter(row => {
+      if (!row.settings) return true;
+      settings.set(row.channel_id, row.settings);
+      return false;
+    });
     for (let start = 0; start < channels.length; start += 50) {
       const ids = channels.slice(start, start + 50).map(row => row.channel_id);
       const reply = await this.call(this.client.channel.settings, {kind: 'read', channel_ids: ids});

@@ -36,7 +36,18 @@ export class CommunityBuilderModule {
   @RequiresPermissions('administrator')
   @Actions('sendEmbed', 'replyPrivate')
   async manage(context: CommandContext) {
-    await context.replyPrivate({text: 'Community builder', embedHtml: await this.card(context.client, '', context.expiresAt)});
+    const card = this.card(context.client, '', context.expiresAt);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const initial = await Promise.race([card, new Promise<null>(resolve => {
+      timer = setTimeout(() => resolve(null), 1500);
+    })]).finally(() => clearTimeout(timer));
+    if (initial !== null) {
+      await context.replyPrivate({text: 'Community builder', embedHtml: initial});
+      return;
+    }
+    const {id} = await context.replyPrivate('Checking community settings…');
+    await context.client.message.editPrivateReply(id, id, {text: 'Community builder', embedHtml: await card},
+      {channelId: context.channelId, operationId: context.id});
   }
   async sync(context: InteractionContext) {
     const section = context.options.section;

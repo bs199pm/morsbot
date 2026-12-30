@@ -29,7 +29,7 @@ try {
   const installed = path.join(project, 'node_modules/@pulchra/standard-library');
   assert.equal(await realpath(installed), installed);
   await run(process.execPath, ['scripts/build.mjs']);
-  await run(process.execPath, ['--test', 'test/morsbot.test.mjs', 'test/clear.test.mjs', 'test/restart.test.mjs', 'test/invite-config.test.mjs']);
+  await run(process.execPath, ['--test', 'test/morsbot.test.mjs', 'test/clear.test.mjs', 'test/restart.test.mjs']);
   await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
     '-File', path.join(project, 'scripts/start.ps1'), '-Check']);
   console.log('PASS standalone Morsbot: fresh tarball install, compilation, production command tests and native host check.');

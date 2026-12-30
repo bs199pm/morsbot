@@ -46,8 +46,13 @@ function renderQueue(state) {
       item.requestedAt==null?'\u2014':new Date(item.requestedAt).toLocaleString(undefined,{hour12:true})]) {
       const cell=document.createElement('td');cell.textContent=value;cell.title=value;row.append(cell);
     }
-    const expiry=document.createElement('td');expiry.dataset.queueExpires=String(item.expiresAt);
-    expiry.title='Expires '+new Date(item.expiresAt).toLocaleString(undefined,{hour12:true});row.append(expiry);rows.append(row);
+    const expiry=document.createElement('td');
+    if(item.expiresAt==null)expiry.textContent='—';
+    else {
+      expiry.dataset.queueExpires=String(item.expiresAt);
+      expiry.title='Expires '+new Date(item.expiresAt).toLocaleString(undefined,{hour12:true});
+    }
+    row.append(expiry);rows.append(row);
   }
   if(!rows.children.length) {
     const row=document.createElement('tr'),cell=document.createElement('td');cell.colSpan=4;
