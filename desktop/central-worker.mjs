@@ -99,6 +99,7 @@ try {
   const previousAppearance = new Map();
   const appearanceChanges = new Set();
   const channelChanges = new Set();
+  const connecting = new Map();
   const channelRoots=new Map(),dirtyChannels=new Set(),pendingNotices=new Map(),dirtyNotices=new Set();
   async function refreshAvatar(scopeId) {
     const {details} = await host.client.community.appearance(scopeId);
@@ -179,8 +180,7 @@ try {
       });
       commandReaders.set(scopeId,reader);
     }
-    process.send?.({type:'community', id:scopeId, name:community.name});
-    terminalLog('Connected to community',{source:'morsbot.worker',communityId:scopeId,fields:{event:'connected'}});
+    connecting.set(scopeId,community.name);
     appearanceChanges.add(scopeId);
     channelChanges.add(scopeId);
     wake();
@@ -295,6 +295,12 @@ try {
         }
         catch(error){if(!signal.aborted)terminalLog('Channel key delivery pending',{source:'morsbot.worker',level:'warn',communityId:root,fields:{code:error.code ?? error.name}});}
         await refreshOffers(root,true);
+        // Opening the composer on connection triggers a catalog read.
+        if(connecting.has(root) && !signal.aborted){
+          process.send?.({type:'community',id:root,name:connecting.get(root)});
+          connecting.delete(root);
+          terminalLog('Connected to community',{source:'morsbot.worker',communityId:root,fields:{event:'connected'}});
+        }
         dirtyNotices.add(root);
       }
       for (const scopeId of [...appearanceChanges]) {

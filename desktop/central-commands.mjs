@@ -180,10 +180,6 @@ export async function publishInitialCatalog(client, scopeId, installation, comma
     return null;
   });
   const definitions=commandCatalog(commands);
-  if(existing?.communityKeyEpoch!==String(keyEpoch) || !isDeepStrictEqual(existing?.commands,definitions)){
-    await client.bot.catalog({requestId:newRequestId(),scopeId,revision,keyEpoch,installationId,
-      catalogRevision:Number(existing?.catalogRevision??0),commands:definitions,communityReadable:true,recipients:[]});
-  }
   const scope=installationPrekeyScope(scopeId,installationId),window=commandOfferWindow();
   let cache=offerWindows.get(client);
   if(cache?.window!==window){cache={window,issued:new Set(),denied:new Map()};offerWindows.set(client,cache);}
@@ -212,6 +208,12 @@ export async function publishInitialCatalog(client, scopeId, installation, comma
     if(page.hasMore && (!page.next || page.next===after))throw Error('Member roster did not advance.');
     after=page.hasMore?page.next:'';
   }while(after);
+  // The composer can invoke a command as soon as the menu is published.
+  // Finish issuing addressed offers first, even on a brand-new installation.
+  if(existing?.communityKeyEpoch!==String(keyEpoch) || !isDeepStrictEqual(existing?.commands,definitions)){
+    await client.bot.catalog({requestId:newRequestId(),scopeId,revision,keyEpoch,installationId,
+      catalogRevision:Number(existing?.catalogRevision??0),commands:definitions,communityReadable:true,recipients:[]});
+  }
   if(deniedOffer)return {deniedOffer};
   return 'available';
 }
