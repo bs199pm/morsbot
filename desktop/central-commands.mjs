@@ -28,10 +28,10 @@ function moduleId(id, prefix) {
   return Buffer.from(bits.slice(0,256).match(/.{8}/g).map(byte=>parseInt(byte,2))).toString('hex');
 }
 
-function memberDirectory(client, root, signal) {
+function memberDirectory(client, root, signal, readOnce) {
   return async request=>{
     const {kind,filter,cursor}=request;
-    const capabilities=()=>client.channel.capabilities(root,{signal});
+    const capabilities=()=>readOnce('capabilities',()=>client.channel.capabilities(root,{signal}));
     if(kind==='read_rules'){
       const r=await client.rules.read(root,{signal});
       return {kind:'rules',markdown:r.markdown,enabled:r.enabled,can_manage:r.canManage,policy_revision:r.communityRevision};
@@ -75,7 +75,7 @@ function memberDirectory(client, root, signal) {
         const groupId='cg_'+channel.slice(32);
         let after='',page;
         do {
-          page=await client.groups.read(root,after,{signal});
+          page=await readOnce('groups:'+after,()=>client.groups.read(root,after,{signal}));
           if(page.items.some(group=>group.id===groupId))break;
           if(!page.next)throw Error('Category no longer exists.');
           after=page.next;
@@ -92,10 +92,14 @@ function memberDirectory(client, root, signal) {
           change:{kind:'overwrite',groupId,subject,allow:Number(request.value?.allow??0),deny:Number(request.value?.deny??0)}},{signal});
         return {kind:'saved',operation_id:request.operation_id};
       }
-      await client.message.sync(scopeId,{catchUp:true,signal});
-      const policy=await client.channel.policy(scopeId,{signal}),mode=await client.channel.postingMode(scopeId,{signal});
-      if(policy.parentScopeId!==root)throw Error("Channel belongs to a different community.");
-      const caps=await client.channel.capabilities(scopeId,{signal}),prior=policy.overwrites[key];
+      const {policy,mode,caps}=await readOnce('overwrites:'+scopeId,async()=>{
+        await client.message.sync(scopeId,{catchUp:true,signal});
+        const policy=await client.channel.policy(scopeId,{signal});
+        if(policy.parentScopeId!==root)throw Error("Channel belongs to a different community.");
+        const mode=await client.channel.postingMode(scopeId,{signal});
+        return {policy,mode,caps:await client.channel.capabilities(scopeId,{signal})};
+      });
+      const prior=policy.overwrites[key];
       if(read)return {kind:'overwrites',scope:request.scope,scope_revision:mode.scopeRevision,policy_revision:caps.communityRevision,
         can_manage:!!(BigInt(caps.permissions)&(1n<<21n)),viewer_id:moduleId((await client.server.session({signal})).identityId,'pid_'),
         synced:policy.categorySynced,category:null,next_cursor:null,rows:prior?[{target,revision:policy.confirmedThrough,value:{allow:String(prior.allow),deny:String(prior.deny)}}]:[]};
@@ -110,8 +114,10 @@ function memberDirectory(client, root, signal) {
       return {kind,policy_revision:access.communityRevision,effective_permissions:String(access.permissions)};
     }
     if(kind==='list_roles'){
-      while((await client.message.sync(root,{catchUp:true,signal})).hasMore){}
-      const page=await client.roles.list(root,{signal}),access=await capabilities();
+      const page=await readOnce('roles',async()=>{
+        while((await client.message.sync(root,{catchUp:true,signal})).hasMore){}
+        return client.roles.list(root,{signal});
+      }),access=await capabilities();
       if(page.revision!==access.communityRevision)throw Error('Role catalog is synchronizing.');
       return {kind:'roles',policy_revision:page.revision,highest_position:access.highestRolePosition,delegable_permissions:String(access.permissions),can_manage:!!(BigInt(access.permissions)&(1n<<19n)),
         rows:Object.entries(page.roles).filter(([key,role])=>!request.assignableOnly || (key.startsWith('role_') &&
@@ -328,7 +334,14 @@ async function publishControls(client,signal,scopeId,operationId,objectRevision,
     await client.bot.replyAction({scopeId,operationId,requestId:controlRequest,change:{kind:'controls',objectRevision,actions:controls}},{signal});
 }
 
-function communityClient(client,root,call,signal,replyPrivate){
+function communityClient(client,root,call,signal,replyPrivate,assessing=false){
+  // One read-only /community invocation. Never share snapshots with a Sync button.
+  const reads=assessing ? new Map() : null;
+  const readOnce=(key,load)=>{
+    if(!reads)return load();
+    if(!reads.has(key))reads.set(key,load());
+    return reads.get(key);
+  };
   const channelId=moduleId(call.sourceScopeId,'scope_'),started=performance.now();
   let synced=false;
   const channelScope=id=>{
@@ -565,7 +578,7 @@ function communityClient(client,root,call,signal,replyPrivate){
       const {scopeId,current}=await mode(request.channel_id);
       const revision=current.anonymousOnly?current.scopeRevision:(await client.channel.enableAnonymous({requestId:newRequestId(),scopeId,revision:Number(current.scopeRevision)},{signal})).revision;
       return {saved:true,revision};
-    }},permission:{admin:memberDirectory(client,root,signal),can},
+    }},permission:{admin:memberDirectory(client,root,signal,readOnce),can},
     member:{moderation,membership:async op=>{
       if(op.kind!=='apply_punishment'||op.report_id!==null||!['warning','restriction'].includes(op.action?.kind)||
         ![op.subject,op.operation_id,op.action_id].every(value=>/^[a-f0-9]{64}$/.test(value)))throw Error('Invalid trial action.');
@@ -610,12 +623,13 @@ function communityClient(client,root,call,signal,replyPrivate){
       if(kind==='channels'){
         const page=await channelPage(args.page.cursor);
         if(page.pending)throw Error('Wait for channel access before syncing the channel directory.');
-        return {kind,args:{value:{rows:page.channels.map(row=>({channel_id:'channel05_'+row.id,settings:settingsRow(row),
+        return {kind,args:{value:{rows:page.channels.map(row=>({channel_id:'channel05_'+row.id,settings:settingsRow(row),retention_days:row.retentionDays,
           channel_group_id:row.groupId?'channel_group05_'+row.groupId.slice(3).padStart(64,'0'):null,name:row.name,description:row.description,
           revision:row.revision,position:String(row.position),nsfw:row.nsfw,minimum_role:'member'})),next_cursor:page.nextCursor}}};
       }
       if(kind==='channel_groups'){
-        const page=await client.groups.read(root,args.page.cursor??'',{signal});
+        const cursor=args.page.cursor??'';
+        const page=await readOnce('groups:'+cursor,()=>client.groups.read(root,cursor,{signal}));
         return {kind,args:{value:{rows:page.items.map(group=>{
           if(!/^cg_[a-f0-9]{32}$/.test(group.id))throw Error('Invalid channel group.');
           return {channel_group_id:'channel_group05_'+group.id.slice(3).padStart(64,'0'),name:group.name,description:group.description,position:String(group.position),revision:page.communityRevision};
@@ -816,7 +830,7 @@ export async function dispatchPrivateCommand(client, call, commands, {signal,roo
     if(options.channel!==call.sourceScopeId)return replyPrivate('Run this command in the channel you want to clear.');
     options.channel=channelId;
   }
-  const moduleClient=communityClient(client,root,call,signal,replyPrivate);
+  const moduleClient=communityClient(client,root,call,signal,replyPrivate,call.kind==='command' && command?.name==='community');
   if(call.kind==='interaction'){
     const source=call.source;
     await client.message.sync(source.scopeId,{catchUp:true,signal});

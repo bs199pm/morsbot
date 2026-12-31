@@ -121,7 +121,7 @@ export class CommunitySync {
       try {state = {groups, channels: (await this.rows('channels')).filter(row => !row.internal)};}
       catch (error) {result.channels.error = `Could not load channels: ${(error as Error).message}`;}
     }
-    if (state) {
+    const assessChannels = async (state: Snapshot) => {
       try {
         const settings = await this.readSettings(state.channels);
         const anonymousNames = new Set(this.setup.categories.flatMap(group => group.channels.filter(channel => channel.settings.anon).map(channel => channel.name)));
@@ -129,8 +129,9 @@ export class CommunitySync {
         const retention = new Map<string, number | null>();
         const configured = this.setup.categories.flatMap(group => group.channels)
           .filter(channel => channel.settings.retentionDays !== undefined)
-          .map(channel => unique(state.channels, channel.name, 'channels')).filter(Boolean);
-        // Only overlap independent reads. Writes still use fresh revisions in order.
+          .map(channel => unique(state.channels, channel.name, 'channels'))
+          .filter(row => row && row.retention_days === undefined);
+        // Missing means unverified. Null is a verified disabled policy.
         for (let i = 0; i < configured.length; i += 4) {
           await Promise.all(configured.slice(i, i + 4).map(async row => {
             retention.set(row.channel_id, (await this.client.channel.retention(row.channel_id)).days);
@@ -153,7 +154,7 @@ export class CommunitySync {
               }
             }
             if (channel.settings.retentionDays !== undefined) {
-              checks.push(!!row && retention.get(row.channel_id) === channel.settings.retentionDays);
+              checks.push(!!row && (row.retention_days === undefined ? retention.get(row.channel_id) : row.retention_days) === channel.settings.retentionDays);
             }
             if (channel.settings.anon) checks.push(!!row && !!anonymous.get(row.channel_id));
             if (image) {
@@ -166,7 +167,8 @@ export class CommunitySync {
           }
         }
       } catch (error) {result.channels.error = (error as Error).message;}
-    }
+    };
+    const channelCheck = state && assessChannels(state);
     if (this.setup.roles.length) try {
       const reply = await this.call(this.client.permission.admin, {kind: 'list_roles'});
       if (reply.kind !== 'roles' || !Array.isArray(reply.rows)) throw new Error('Roles unavailable');
@@ -203,6 +205,7 @@ export class CommunitySync {
         (key, checks) => this.score(result, 'moderation', key, checks));
       Object.assign(result.moderation, {blocked: assessed.blocked, error: assessed.error});
     } catch (error) {result.moderation.error = (error as Error).message; result.moderation.blocked = result.moderation.total;}
+    await channelCheck;
     for (const metric of Object.values(result)) if (!metric.error && metric.total) metric.percent = Math.floor(metric.matched * 100 / metric.total + 1e-8);
     this.baseline = result;
     return result;
@@ -378,7 +381,7 @@ export class CommunitySync {
       }
       const settingsEdited = await this.channelSettings(row, channel.settings, settings.get(row.channel_id));
       let retentionEdited = false;
-      if (channel.settings.retentionDays !== undefined) {
+      if (channel.settings.retentionDays !== undefined && row.retention_days !== channel.settings.retentionDays) {
         const policy = await this.client.channel.retention(row.channel_id);
         if (policy.days !== channel.settings.retentionDays) {
           if (!policy.canManage) throw new Error(`Manage channel retention permission is required for ${channel.name}.`);
