@@ -52,6 +52,23 @@ function memberDirectory(client, root, signal) {
       if(!everyone && !/^[0-9a-f]{64}$/.test(target.id))throw Error('Invalid permission subject.');
       const raw=everyone?Buffer.alloc(32):Buffer.from(target.id,'hex');
       const key=(everyone?'0':target.kind==='role'?'1':'2')+':'+raw.toString('base64');
+      async function unchanged(prior,synced,scopeRevision,policyRevision,through){
+        const expected=request.expected_value;
+        if(expected===undefined||synced){
+          return (request.expected_synced===undefined||request.expected_synced===synced)&&
+            request.expected_scope_revision===scopeRevision&&request.expected_policy_revision===policyRevision&&
+            request.expected_overwrite_revision===(prior?through:null);
+        }
+        if(request.expected_synced!==false||!(Number(request.expected_scope_revision)>0&&Number(request.expected_scope_revision)<=Number(scopeRevision))||
+          !(Number(request.expected_policy_revision)>0&&Number(request.expected_policy_revision)<=Number(policyRevision)))return false;
+        if(prior?expected?.allow!==String(prior.allow)||expected?.deny!==String(prior.deny):expected!==null)return false;
+        if(!everyone&&target.kind==='role'&&request.expected_policy_revision!==policyRevision){
+          const current=await client.roles.list(root,{signal});
+          const role=current.roles[subject.roleId];
+          return current.revision===policyRevision&&!!role&&String(role.revision)===target.revision;
+        }
+        return true;
+      }
       const subject=everyone?{kind:'everyone'}:target.kind==='role'?{kind:'role',roleId:encodedId('role_',raw)}:{kind:'member',identityId:encodedId('pid_',raw)};
       if(category){
         if(!/^0{32}[0-9a-f]{32}$/.test(channel))throw Error('Invalid category target.');
@@ -70,8 +87,7 @@ function memberDirectory(client, root, signal) {
             can_manage:!!(BigInt(access.permissions)&(1n<<21n)),synced:false,next_cursor:null,
             rows:prior?[{target,revision,value:{allow:String(prior.allow),deny:String(prior.deny)}}]:[]};
         }
-        if(revision!==request.expected_policy_revision||revision!==request.expected_scope_revision||
-          request.expected_overwrite_revision!==(prior?revision:null))throw Error('Category permissions changed. Refresh before retrying.');
+        if(!await unchanged(prior,false,revision,revision,revision))throw Error('Category permissions changed. Refresh before retrying.');
         await client.groups.change({scopeId:root,requestId:request.operation_id.slice(0,32),revision:Number(revision),
           change:{kind:'overwrite',groupId,subject,allow:Number(request.value?.allow??0),deny:Number(request.value?.deny??0)}},{signal});
         return {kind:'saved',operation_id:request.operation_id};
@@ -83,8 +99,7 @@ function memberDirectory(client, root, signal) {
       if(read)return {kind:'overwrites',scope:request.scope,scope_revision:mode.scopeRevision,policy_revision:caps.communityRevision,
         can_manage:!!(BigInt(caps.permissions)&(1n<<21n)),viewer_id:moduleId((await client.server.session({signal})).identityId,'pid_'),
         synced:policy.categorySynced,category:null,next_cursor:null,rows:prior?[{target,revision:policy.confirmedThrough,value:{allow:String(prior.allow),deny:String(prior.deny)}}]:[]};
-      if(request.expected_scope_revision!==mode.scopeRevision||request.expected_policy_revision!==caps.communityRevision||
-        request.expected_overwrite_revision!==(prior?policy.confirmedThrough:null))throw Error('Channel permissions changed. Refresh before retrying.');
+      if(!await unchanged(prior,policy.categorySynced,mode.scopeRevision,caps.communityRevision,policy.confirmedThrough))throw Error('Channel permissions changed. Refresh before retrying.');
 
       await client.channel.access({requestId:request.operation_id.slice(0,32),scopeId,revision:Number(mode.scopeRevision),communityRevision:Number(caps.communityRevision),subject,
         allow:Number(request.value?.allow??0),deny:Number(request.value?.deny??0)},{signal});
@@ -120,11 +135,12 @@ function memberDirectory(client, root, signal) {
       const custom=request.role_id??role?.id;
       if(!/^[a-f0-9]{64}$/.test(custom)&&!(kind==='update_role'&&['protected:1','protected:5'].includes(custom)))throw Error('A manageable role is required.');
       const roleId=custom==='protected:1'||custom==='protected:5'?custom:encodedId('role_',Buffer.from(custom,'hex'));
-      const revision=Number(request.expected_policy_revision);
+      let revision=Number(request.expected_policy_revision);
       let position=Number(role?.position);
       if(kind==='create_role'){
         const catalog=await client.roles.list(root,{signal});
-        if(Number(catalog.revision)!==revision)throw Error('Role catalog changed.');
+        if(!Number.isSafeInteger(revision)||revision<1||Number(catalog.revision)<revision)throw Error('Role catalog changed.');
+        revision=Number(catalog.revision);
         const used=new Set(Object.values(catalog.roles).map(row=>Number(row.position)));
         const access=await capabilities(),highest=Number(access.highestRolePosition);
         const ranks=[-1,...used].filter(rank=>rank<highest).sort((a,b)=>a-b);ranks.push(highest);
@@ -448,8 +464,9 @@ function communityClient(client,root,call,signal,replyPrivate){
         group=page.items.find(g=>g.id===id);
         after=page.next;
       }while(kind==='set_channel_group_position'&&!group&&after);
-      if(kind==='set_channel_group_position'&&(!group||page.communityRevision!==args.expected_revision))throw Error('Category changed.');
-      await client.groups.change({requestId,scopeId:root,revision:Number(page.communityRevision),change:{kind:'put',
+      if(kind==='set_channel_group_position'&&!group)throw Error('Category changed.');
+      const revision=kind==='set_channel_group_position'?args.expected_revision:page.communityRevision;
+      await client.groups.change({requestId,scopeId:root,revision:Number(revision),change:{kind:'put',
         group:{id,name:group?.name??args.name,description:group?.description??args.description,position:Number(args.position)}}},{signal});
     }else if(kind==='create_channel'){
       const parent=await client.community.ownership(root,{signal});
@@ -559,9 +576,8 @@ function communityClient(client,root,call,signal,replyPrivate){
       const sent=await client.report.send({requestId:op.action_id.slice(32),captureRequestId,imageCount:0},{signal});
       if(sent.reportId!==reportId||sent.status!=='submitted')throw Error('Waiting for the encrypted moderation case.');
       const access=await client.report.status({reportId},{signal});
-      if(access.rootScopeId!==root||!access.canReview)throw Error('The bot cannot review this case.');
-      const caps=await client.channel.capabilities(root,{signal});
-      if(caps.communityRevision!==op.expected_policy_revision)return {kind:'error',code:'conflict'};
+      // Capture binds the subject. The server checks the actor and hierarchy on each action.
+      if(access.reportId!==reportId||access.rootScopeId!==root||!access.directAction||!access.canReview||access.ownSubject)throw Error('The bot cannot review this case.');
       const note=await client.report.action({requestId:op.operation_id.slice(32),reportId,revision:1,kind:'note',text:op.private_note},{signal});
       if(note.status!=='submitted')throw Error('Waiting for the private moderation note.');
       const warning=op.action.kind==='warning';
@@ -686,7 +702,7 @@ function communityClient(client,root,call,signal,replyPrivate){
     }}};
 }
 
-// A root notification invalidates the roster. Compare only complete pages at one revision.
+// Only a complete roster can drive join and leave notices.
 export async function consumeMemberChanges(client,root,botIdentity,signal){
   // The role module schedules its own work independently of welcome notice delivery.
   newUser.communityChanged(moduleId(root,'scope_'));
@@ -705,19 +721,32 @@ export async function consumeMemberChanges(client,root,botIdentity,signal){
     }
   }
   if(previous?.pending.length)await deliver(previous);
-  let after='',revision;
-  const members=new Set();
-  do{
-    const page=await client.community.members({scopeId:root,after},{signal});
-    if(previous?.revision===page.communityRevision)return;
-    if(revision && revision!==page.communityRevision)throw Error('Member directory changed while reading.');
-    revision=page.communityRevision;
-    for(const member of page.items)members.add(member.identityId);
-    if(!page.hasMore)break;
-    if(!page.next||page.next===after)throw Error('Member directory did not advance.');
-    after=page.next;
-  }while(!signal.aborted);
-  signal.throwIfAborted();
+  async function roster(checkPrevious){
+    let after='',revision,total,drift=false;
+    const members=new Set();
+    do{
+      signal.throwIfAborted();
+      const page=await client.community.members({scopeId:root,after},{signal});
+      if(!after&&checkPrevious&&previous?.revision===page.communityRevision)return;
+      revision??=page.communityRevision;
+      total??=page.totalMatches;
+      drift||=revision!==page.communityRevision;
+      if(total!==page.totalMatches)throw Error('Member count changed while reading.');
+      for(const member of page.items){
+        if(members.has(member.identityId))throw Error('Duplicate member in directory.');
+        members.add(member.identityId);
+      }
+      if(!page.hasMore)break;
+      if(!page.next||page.next===after)throw Error('Member directory did not advance.');
+      after=page.next;
+    }while(true);
+    signal.throwIfAborted();
+    if(members.size!==total)throw Error('Incomplete member directory.');
+    return {revision,members,drift};
+  }
+  const current=await roster(true);
+  if(!current)return;
+  const {revision,members,drift}=current;
   const snapshot={revision,members:[...members],pending:[]};
   if(previous){
     const prior=new Set(previous.members);
@@ -725,6 +754,11 @@ export async function consumeMemberChanges(client,root,botIdentity,signal){
       for(const identity of source)if(!other.has(identity))snapshot.pending.push({type,entityId:moduleId(identity,'pid_'),
         id:createHash('sha256').update(JSON.stringify(['morsbot/member-notice/v1',root,revision,type,identity])).digest('hex')});
     }
+  }
+  // A join and a leave can cancel out in the total. Verify identities before sending notices.
+  if(drift&&(!previous||snapshot.pending.length)){
+    const verified=await roster(false);
+    if(verified.members.size!==members.size||[...members].some(id=>!verified.members.has(id)))throw Error('Member directory changed while reading.');
   }
   await writeJson(file,snapshot);
   await deliver(snapshot);

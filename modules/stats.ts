@@ -244,7 +244,8 @@ export class StatsModule {
     if (!current.can_manage) throw new Error('Stats needs Manage channel overrides to block opening and sending in its channels.');
     const result = await client.permission.admin({kind: 'set_overwrite', operation_id: randomId(), expected_policy_revision: current.policy_revision,
       scope_id: channelId, expected_scope_revision: current.scope_revision, expected_category_revision: current.synced ? current.category?.revision ?? null : null,
-      target, expected_overwrite_revision: existing?.revision ?? null, value}) as {kind: string};
+      target, expected_overwrite_revision: existing?.revision ?? null, expected_value: existing?.value ?? null,
+      expected_synced: current.synced, value}) as {kind: string};
     if (result.kind !== 'saved') throw new Error('Stats channel permissions were not confirmed.');
   }
   private async syncChannels(client: CommandClient, state: State) {

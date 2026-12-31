@@ -54,10 +54,10 @@ export class ModerationSync {
       const result = await this.request({kind: 'list', definition_kind: kind, enabled: null, cursor, limit: 50});
       if (result.kind !== 'page' || result.definition_kind !== kind || !Array.isArray(result.rows)
         || !/^\d+$/.test(result.catalog_revision) || !/^\d+$/.test(result.policy_revision)) throw new Error('Moderation definitions unavailable.');
-      if ((this.revision !== undefined && this.revision !== result.catalog_revision)
-        || (this.policy !== undefined && this.policy !== result.policy_revision)) throw new Error('Moderation definitions changed. Click Sync again to read the latest state.');
+      // Defaults and offences are separate lists. Only compare pages within this list.
+      if (cursor && this.revision !== result.catalog_revision) throw new Error('Moderation definitions changed. Click Sync again to read the latest state.');
       this.revision = result.catalog_revision;
-    if (result.policy_revision) this.policy = result.policy_revision; this.policy = result.policy_revision;
+      this.policy = result.policy_revision;
       rows.push(...result.rows); cursor = result.next_cursor ?? null;
       if (cursor && seen.has(cursor)) throw new Error('Moderation pagination did not advance.');
       if (cursor) seen.add(cursor);

@@ -75,7 +75,8 @@ export class PermissionSync {
     const receipt = await this.request(target, {kind: 'set_overwrite', operation_id: crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', ''),
       expected_policy_revision: current.policy_revision, scope_kind: target.scope!.kind, scope_id: target.scope!.id, expected_scope_revision: current.scope_revision,
       expected_category_revision: current.synced ? current.category?.revision ?? null : null, target: subject,
-      expected_overwrite_revision: current.rows[0]?.revision ?? null, value});
+      expected_overwrite_revision: current.rows[0]?.revision ?? null, expected_value: current.rows[0]?.value ?? null,
+      expected_synced: current.synced, value});
     if (receipt.kind !== 'saved') throw new Error(`Could not confirm permission changes for ${target.label}.`);
   }
   async run(write: boolean, progress?: (changed: boolean, index: number) => void | Promise<void>,
