@@ -143,13 +143,53 @@ try {
   music.onCallChanged=()=>{renewPresence.add(identity.identityId);wake();};
   await publishPresence();
   const displayReceipts=new Map();
+  // A channel scan may take seconds. Read display receipts independently
+  // and retain hints that arrive while the preceding read is in flight.
   const displayChanges=new Set();
+  const displayTasks=new Map();
+  function checkDisplay(scopeId){
+    if(!displayReceipts.has(scopeId) || signal.aborted)return;
+    displayChanges.add(scopeId);
+    pumpDisplays();
+  }
+  function pumpDisplays(){
+    if(signal.aborted)return;
+    for(const id of displayChanges){
+      if(displayTasks.size>=4)return;
+      if(displayTasks.has(id))continue;
+      displayChanges.delete(id);
+      const task=readDisplay(id).finally(()=>{
+        displayTasks.delete(id);
+        pumpDisplays();
+      });
+      displayTasks.set(id,task);
+    }
+  }
+  async function readDisplay(scopeId){
+    const pending=displayReceipts.get(scopeId);
+    if(!pending)return;
+    if(Date.now()>=pending.expires){displayReceipts.delete(scopeId);return;}
+    try{
+      const state=await host.client.bot.replyState({scopeId,operationId:pending.operationId},{signal});
+      if(state.dismissed){displayReceipts.delete(scopeId);return;}
+      if(!state.displayed)return;
+      const acknowledgedAt=Date.now();
+      terminalLog('Command displayed',{source:'sdk.command_display',...pending.attribution,communityId:pending.communityId,invocationId:scopeId,
+        fields:{event:'command_displayed',elapsedMs:state.clientReportedElapsedMilliseconds,acknowledgedAt}});
+      await withLogContext(pending.attribution,()=>pending.listener?.({id:pending.operationId,responseId:pending.operationId,
+        elapsedMs:state.clientReportedElapsedMilliseconds,acknowledgedAt}));
+      displayReceipts.delete(scopeId);
+    }catch(error){
+      if(signal.aborted)return;
+      if(error.status===403)displayReceipts.delete(scopeId);
+      terminalLog('Private display receipt unavailable',{source:'morsbot.worker',level:'warn',fields:{code:error.code??error.name}});
+    }
+  }
   function watchDisplay(scopeId,operationId,listener,communityId,attribution){
     // Signed display receipts can arrive after the first reply reaches the user.
     if(displayReceipts.size>=1024) displayReceipts.delete(displayReceipts.keys().next().value);
     displayReceipts.set(scopeId,{operationId,listener,communityId,attribution,expires:Date.now()+86400000});
-    displayChanges.add(scopeId);
-    wake();
+    checkDisplay(scopeId);
   }
   const commandReaders=new Map();
   const commandNames=new Map(commandCatalog(commands).map(c=>[c.commandId,c.name]));
@@ -159,7 +199,10 @@ try {
       onQueue:fields=>terminalLog('Command queue sample',{source:'sdk.command_queue',communityId:scope,fields}),
       dispatch:async (call,receivedAt)=>{
         process.send?.({type:'metrics',events:1});
+        const startedAt=Date.now();
         await dispatchPrivateCommand(host.client, call, commands.filter(c=>commandEnabled(c.module,c.name)), {signal,root:scope,receivedAt,watchDisplay});
+        if(process.env.PULCHRA_COMMAND_TRACE==='1')terminalLog('Command completed',{source:'morsbot.command',command:commandNames.get(call.commandId),
+          fields:{event:'command_completed',startedAt,atMs:Date.now()}});
       },consumed:call=>{
         const {scopeId,callerIdentity,callerDevice}=call;
         consumedOffers.set(scopeId,{keyScope,scopeId,callerIdentity,callerDevice});
@@ -196,7 +239,7 @@ try {
         if(channel?.pending)channelChanges.add(channel.root);
         else if(channel)dirtyChannels.add(id);
       }
-      for(const scopeId of hint ?? displayReceipts.keys())if(displayReceipts.has(scopeId))displayChanges.add(scopeId);
+      for(const scopeId of hint ?? displayReceipts.keys())checkDisplay(scopeId);
       for(const scope of scopes.keys())if(hint===null || hint.includes(scope))channelChanges.add(scope);
       for (const scopeId of hint ?? []) {
         if (!scopes.has(scopeId)) continue;
@@ -258,27 +301,6 @@ try {
           admissionTimer=setTimeout(()=>{checkAdmissions=true;wake();},pending.length?2000:activationDelay);
         }
         activationDelay=restored.size?Math.min(30000,activationDelay*2):1000;
-      }
-      for(const scopeId of [...displayChanges]){
-        displayChanges.delete(scopeId);
-        const pending=displayReceipts.get(scopeId);
-        if(!pending)continue;
-        if(Date.now()>=pending.expires){displayReceipts.delete(scopeId);continue;}
-        try{
-          const state=await host.client.bot.replyState({scopeId,operationId:pending.operationId},{signal});
-          if(state.dismissed){displayReceipts.delete(scopeId);continue;}
-          if(!state.displayed)continue;
-          const acknowledgedAt=Date.now();
-          terminalLog('Command displayed',{source:'sdk.command_display',...pending.attribution,communityId:pending.communityId,invocationId:scopeId,
-            fields:{event:'command_displayed',elapsedMs:state.clientReportedElapsedMilliseconds,acknowledgedAt}});
-          await withLogContext(pending.attribution,()=>pending.listener?.({id:pending.operationId,responseId:pending.operationId,
-            elapsedMs:state.clientReportedElapsedMilliseconds,acknowledgedAt}));
-          displayReceipts.delete(scopeId);
-        }catch(error){
-          if(signal.aborted)break;
-          if(error.status===403)displayReceipts.delete(scopeId);
-          terminalLog('Private display receipt unavailable',{source:'morsbot.worker',level:'warn',fields:{code:error.code??error.name}});
-        }
       }
       for(const root of [...channelChanges]){
         channelChanges.delete(root);
@@ -392,6 +414,7 @@ try {
       catch(error) { terminalLog('Presence will expire on the server',{source:'morsbot.worker',level:'warn',fields:{code:error.code ?? error.name}}); }
     }
     await Promise.all(commandReaders.values());
+    await Promise.all(displayTasks.values());
     await monitor.catch(error=>{if(error.name!=='AbortError') throw error;});
   }
 } catch (error) {

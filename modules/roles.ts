@@ -13,7 +13,7 @@ type Published = {channelId: string; postId: string; version: string};
 type State = {enabled: boolean; channelId: string; posts: Record<string, Published>};
 type Role = {id: string; name: string; kind: string; revision: string};
 type Assignment = {role_id: string; revision: string};
-type Member = {id: string; state: string; assignments: Assignment[]; can_assign_roles: boolean};
+type Caller = {assignments: Assignment[]; can_assign_roles: boolean};
 const validId = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) && !/^0+$/.test(value);
 const hash = async (value: unknown) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(value)))), byte => byte.toString(16).padStart(2, '0')).join('');
 const roleName = (name: string) => name.replace(/^@/, '').trim();
@@ -202,21 +202,6 @@ export class RolesModule {
       await writeJson(this.file(client), state);
     }
   }
-  private async member(client: CommandClient, user: string): Promise<Member> {
-    let cursor: string | null = null;
-    const seen = new Set<string>();
-    do {
-      const result = await client.permission.admin({kind: 'list_members', filter: {search: user, role_id: null, state: 'active'}, cursor, limit: 100}) as
-        {kind: string; rows: Member[]; next_cursor: string | null};
-      if (result.kind !== 'members' || !Array.isArray(result.rows)) throw new Error('Could not read your roles.');
-      const member = result.rows.find(member => member.id === user && member.state === 'active');
-      if (member) return member;
-      cursor = result.next_cursor;
-      if (cursor && seen.has(cursor)) throw new Error('Member pagination did not advance.');
-      if (cursor) seen.add(cursor);
-    } while (cursor);
-    throw new Error('Your active community membership could not be found.');
-  }
   async pick(context: InteractionContext) {
     await this.locked(async () => {
       const client = context.client, state = await this.state(client);
@@ -230,12 +215,12 @@ export class RolesModule {
       const index = context.options.index;
       if (typeof index !== 'number' || !Number.isInteger(index) || !group.roles[index]) return;
       try {
-        const roles = await client.permission.admin({kind: 'list_roles'}) as {kind: string; rows: Role[]; policy_revision: string};
+        const roles = await client.permission.admin({kind: 'list_roles', includeCaller: true}) as {kind: string; rows: Role[]; policy_revision: string; caller: Caller};
         if (roles.kind !== 'roles' || !Array.isArray(roles.rows)) throw new Error('Roles are unavailable.');
         const matches = roles.rows.filter(role => role.name === roleName(group.roles[index].role));
         // Missing or ambiguous names never create a role or change membership.
         if (matches.length !== 1 || matches[0].kind !== 'custom') {await context.update([]); return;}
-        const selected = matches[0], member = await this.member(client, context.userId);
+        const selected = matches[0], member = roles.caller;
         const groupNames = new Set(group.roles.map(choice => roleName(choice.role)));
         const groupRoles = roles.rows.filter(role => role.kind === 'custom' && groupNames.has(role.name));
         const held = member.assignments.filter(assignment => groupRoles.some(role => role.id === assignment.role_id));

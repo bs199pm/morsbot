@@ -28,7 +28,7 @@ function moduleId(id, prefix) {
   return Buffer.from(bits.slice(0,256).match(/.{8}/g).map(byte=>parseInt(byte,2))).toString('hex');
 }
 
-function memberDirectory(client, root, signal, readOnce) {
+function memberDirectory(client, root, signal, readOnce, callerIdentity) {
   return async request=>{
     const {kind,filter,cursor}=request;
     const capabilities=()=>readOnce('capabilities',()=>client.channel.capabilities(root,{signal}));
@@ -114,12 +114,19 @@ function memberDirectory(client, root, signal, readOnce) {
       return {kind,policy_revision:access.communityRevision,effective_permissions:String(access.permissions)};
     }
     if(kind==='list_roles'){
-      const page=await readOnce('roles',async()=>{
+      const [page,access]=await Promise.all([readOnce('roles',async()=>{
         while((await client.message.sync(root,{catchUp:true,signal})).hasMore){}
         return client.roles.list(root,{signal});
-      }),access=await capabilities();
+      }),capabilities()]);
       if(page.revision!==access.communityRevision)throw Error('Role catalog is synchronizing.');
-      return {kind:'roles',policy_revision:page.revision,highest_position:access.highestRolePosition,delegable_permissions:String(access.permissions),can_manage:!!(BigInt(access.permissions)&(1n<<19n)),
+      // Use the same revision for the choices and the authenticated caller's
+      // assignments. The server checks membership and authority on each write.
+      const caller=request.includeCaller ? {
+        can_assign_roles:!!(BigInt(access.permissions)&(1n<<20n)),
+        assignments:Object.entries(page.roles).filter(([key,r])=>key.startsWith('role_')&&r.members.includes(callerIdentity))
+          .map(([key])=>({role_id:moduleId(key,'role_'),revision:String(page.revision)}))
+      } : undefined;
+      return {kind:'roles',...(caller?{caller}:{}),policy_revision:page.revision,highest_position:access.highestRolePosition,delegable_permissions:String(access.permissions),can_manage:!!(BigInt(access.permissions)&(1n<<19n)),
         rows:Object.entries(page.roles).filter(([key,role])=>!request.assignableOnly || (key.startsWith('role_') &&
           role.position<access.highestRolePosition && (BigInt(access.permissions)&(1n<<20n))!==0n &&
           (BigInt(role.permissions)&~BigInt(access.permissions))===0n)).map(([key,role])=>{
@@ -281,7 +288,7 @@ export function commandOfferRefresher(client,botIdentity,commands,issuers,signal
 }
 
 /** Only describe calls that the bot's own unlocked host can currently open. */
-export async function* pendingCommands(client, scopeId, {signal,ids=null} = {}) {
+export async function* pendingCommands(client, scopeId, {signal,ids=null,skip=()=>false,concurrency=1} = {}) {
   // A simultaneous admission refresh can temporarily occupy local custody.
   // Retry only reads for the same page or invocation, before yielding any work.
   async function read(operation) {
@@ -293,15 +300,30 @@ export async function* pendingCommands(client, scopeId, {signal,ids=null} = {}) 
       }
     }
   }
+  async function open(id) {
+    try {
+      const call=await read(()=>client.bot.openCall({scopeId:id},{signal}));
+      if(call.scopeId!==id)throw Error('Invalid private command scope.');
+      return {call};
+    }catch(error){
+      if(error.status===403 || error.status===410)return {};
+      return {error};
+    }
+  }
   let after='';
   do {
     const page=ids===null ? await read(()=>client.bot.pending({scopeId,after},{signal})) : {items:ids,next:null};
-    for(const id of page.items){
-      let call;
-      try {call=await read(()=>client.bot.openCall({scopeId:id},{signal}));}
-      catch(error){if(error.status===403 || error.status===410)continue;throw error;}
-      if(call.scopeId!==id)throw Error('Invalid private command scope.');
-      yield call;
+    const items=[...new Set(page.items)].filter(id=>!skip(id));
+    // Overlap independent host reads, but deliver in order so interactions
+    // on the same card cannot overtake each other.
+    for(let i=0;i<items.length;i+=concurrency){
+      signal?.throwIfAborted();
+      const batch=items.slice(i,i+concurrency).map(open);
+      for(const result of batch){
+        const {call,error}=await result;
+        if(error)throw error;
+        if(call)yield call;
+      }
     }
     after=page.next;
   } while(after);
@@ -578,7 +600,7 @@ function communityClient(client,root,call,signal,replyPrivate,assessing=false){
       const {scopeId,current}=await mode(request.channel_id);
       const revision=current.anonymousOnly?current.scopeRevision:(await client.channel.enableAnonymous({requestId:newRequestId(),scopeId,revision:Number(current.scopeRevision)},{signal})).revision;
       return {saved:true,revision};
-    }},permission:{admin:memberDirectory(client,root,signal,readOnce),can},
+    }},permission:{admin:memberDirectory(client,root,signal,readOnce,call.callerIdentity),can},
     member:{moderation,membership:async op=>{
       if(op.kind!=='apply_punishment'||op.report_id!==null||!['warning','restriction'].includes(op.action?.kind)||
         ![op.subject,op.operation_id,op.action_id].every(value=>/^[a-f0-9]{64}$/.test(value)))throw Error('Invalid trial action.');
@@ -845,6 +867,14 @@ export async function dispatchPrivateCommand(client, call, commands, {signal,roo
     const buttonIndex=options.card_button;
     delete options.card_button;
     const update=async rendered=>{
+      // A viewer-only change (such as role membership) leaves the shared
+      // message and controls intact. Acknowledge it in the caller's own scope.
+      if(Array.isArray(rendered) && !rendered.length && source.scopeId===call.sourceScopeId){
+        await replyPrivate('pulchra.bot-public-reply.v1\n'+JSON.stringify({
+          scopeId:source.scopeId,operationId:source.operationId
+        }));
+        return {id:source.operationId};
+      }
       let next;
       if(typeof rendered==='string')next=JSON.parse(rendered);
       else{

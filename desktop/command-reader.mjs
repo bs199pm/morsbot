@@ -38,7 +38,8 @@ export async function readCommandStream(client,scope,{signal,dispatch,consumed,o
     try {
       for await(const ids of client.bot.invocationChanges(scope,{signal:intake})){
         try {
-          for await(const call of pendingCommands(client,scope,{signal:intake,ids})){
+          for await(const call of pendingCommands(client,scope,{signal:intake,ids,concurrency:executionSlots,
+            skip:id=>processed.has(id)||pending.has(id)})){
             if(intake.aborted)break;
             if(processed.has(call.scopeId)||pending.has(call.scopeId))continue;
             pending.add(call.scopeId);
