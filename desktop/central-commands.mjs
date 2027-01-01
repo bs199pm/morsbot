@@ -338,10 +338,11 @@ export async function replenishCommandPrekey(client, call, keyScope, signal) {
 }
 
 // Listing requests and installs MLS membership through the host.
-export async function listCommunityChannels(client,root,signal){
+export async function listCommunityChannels(client,root,signal,beforePage){
   const channels=new Map();
   let after=0;
   do{
+    await beforePage?.();
     const page=await client.channel.list({parentScopeId:root,after},{signal});
     for(const channel of page.channels)channels.set(channel.scopeId,channel.keyStatus);
     if(!page.hasMore)return channels;
@@ -356,7 +357,7 @@ async function publishControls(client,signal,scopeId,operationId,objectRevision,
     await client.bot.replyAction({scopeId,operationId,requestId:controlRequest,change:{kind:'controls',objectRevision,actions:controls}},{signal});
 }
 
-function communityClient(client,root,call,signal,replyPrivate,assessing=false){
+function communityClient(client,root,call,signal,replyPrivate,assessing=false,beforePage){
   // One read-only /community invocation. Never share snapshots with a Sync button.
   const reads=assessing ? new Map() : null;
   const readOnce=(key,load)=>{
@@ -371,7 +372,10 @@ function communityClient(client,root,call,signal,replyPrivate,assessing=false){
     return encodedId('scope_',Buffer.from(id.slice(10),'hex'));
   };
   const channelPage=async(cursor,noticeChannel)=>{
-    const list=()=>client.channel.list({parentScopeId:root,after:Number(cursor??0)},{signal});
+    const list=async()=>{
+      await beforePage?.();
+      return client.channel.list({parentScopeId:root,after:Number(cursor??0)},{signal});
+    };
     let page=await list(),refreshed=false;
     for(const row of page.channels){
       if(row.keyStatus==='available')continue;
@@ -808,7 +812,7 @@ export async function startCommunitySchedules(client,root,botIdentity,signal,log
   }
 }
 
-export async function dispatchPrivateCommand(client, call, commands, {signal,root,receivedAt=performance.now(),watchDisplay} = {}) {
+export async function dispatchPrivateCommand(client, call, commands, {signal,root,receivedAt=performance.now(),watchDisplay,beforePage} = {}) {
   const command = commands.find(candidate => commandId(candidate.name,candidate.requiredPermissions ?? '0') === call.commandId);
   // Each private invocation scope belongs to exactly one caller. A duplicate
   // delivery retries the same reply operation and cannot widen its audience.
@@ -852,7 +856,7 @@ export async function dispatchPrivateCommand(client, call, commands, {signal,roo
     if(options.channel!==call.sourceScopeId)return replyPrivate('Run this command in the channel you want to clear.');
     options.channel=channelId;
   }
-  const moduleClient=communityClient(client,root,call,signal,replyPrivate,call.kind==='command' && command?.name==='community');
+  const moduleClient=communityClient(client,root,call,signal,replyPrivate,call.kind==='command' && command?.name==='community',beforePage);
   if(call.kind==='interaction'){
     const source=call.source;
     await client.message.sync(source.scopeId,{catchUp:true,signal});

@@ -191,6 +191,13 @@ try {
     displayReceipts.set(scopeId,{operationId,listener,communityId,attribution,expires:Date.now()+86400000});
     checkDisplay(scopeId);
   }
+  // Directory pages compete with replies for host access. Let the newest
+  // command finish its reply (including display updates) before the next
+  // bulk read. Bound each wait so offline clients cannot stall a scan.
+  let latestReply;
+  function yieldToReply(owner){
+    if(latestReply!==owner)return latestReply?.promise;
+  }
   const commandReaders=new Map();
   const commandNames=new Map(commandCatalog(commands).map(c=>[c.commandId,c.name]));
   const consumedOffers=new Map();
@@ -200,7 +207,20 @@ try {
       dispatch:async (call,receivedAt)=>{
         process.send?.({type:'metrics',events:1});
         const startedAt=Date.now();
-        await dispatchPrivateCommand(host.client, call, commands.filter(c=>commandEnabled(c.module,c.name)), {signal,root:scope,receivedAt,watchDisplay});
+        const reply=latestReply=Promise.withResolvers();
+        const timer=setTimeout(reply.resolve,1000);
+        timer.unref();
+        const finish=()=>{clearTimeout(timer);reply.resolve();};
+        try{
+          await dispatchPrivateCommand(host.client, call, commands.filter(c=>commandEnabled(c.module,c.name)), {
+            signal,root:scope,receivedAt,beforePage:()=>yieldToReply(reply),
+            watchDisplay:(id,operation,listener,...rest)=>watchDisplay(id,operation,listener && (async event=>{
+              try{return await listener(event);}finally{finish();}
+            }),...rest)
+          });
+        }finally{
+          if(!displayReceipts.get(call.scopeId)?.listener)finish();
+        }
         if(process.env.PULCHRA_COMMAND_TRACE==='1')terminalLog('Command completed',{source:'morsbot.command',command:commandNames.get(call.commandId),
           fields:{event:'command_completed',startedAt,atMs:Date.now()}});
       },consumed:call=>{
@@ -305,7 +325,7 @@ try {
       for(const root of [...channelChanges]){
         channelChanges.delete(root);
         try{
-          const channels=await listCommunityChannels(host.client,root,signal);
+          const channels=await listCommunityChannels(host.client,root,signal,yieldToReply);
           if(!channels)break;
           for(const [id,channel] of channelRoots)if(channel.root===root && !channels.has(id)){channelRoots.delete(id);dirtyChannels.delete(id);}
           for(const [id,status] of channels){
@@ -362,6 +382,7 @@ try {
         for(const scopeId of scopes.keys())await refreshOffers(scopeId);
       }
       for(const id of [...dirtyChannels]){
+        await yieldToReply();
         dirtyChannels.delete(id);
         const root=channelRoots.get(id)?.root;
         if(!root)continue;
