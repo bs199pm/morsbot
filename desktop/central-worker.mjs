@@ -1,3 +1,4 @@
+import {setTimeout as delay} from 'node:timers/promises';
 import {slashCommands} from '@pulchra/standard-library/commands';
 import {enableCentralCards} from '../.build/modules/shared/render-card.js';
 import {MorsbotModule} from '../.build/modules/morsbot.js';
@@ -194,7 +195,7 @@ try {
   // Directory pages compete with replies for host access. Let the newest
   // command finish its reply (including display updates) before the next
   // bulk read. Bound each wait so offline clients cannot stall a scan.
-  let latestReply;
+  let latestReply,scanningRoot;
   function yieldToReply(owner){
     if(latestReply!==owner)return latestReply?.promise;
   }
@@ -208,12 +209,20 @@ try {
         process.send?.({type:'metrics',events:1});
         const startedAt=Date.now();
         const reply=latestReply=Promise.withResolvers();
+        // During a directory refresh, allow queued invocations to reach
+        // dispatch before another expensive first page takes the host.
+        const busy=scanningRoot===scope || channelChanges.has(scope);
+        const beforePage=async()=>{
+          const remaining=receivedAt+300-performance.now();
+          if(busy && latestReply===reply && remaining>0)await delay(remaining,undefined,{signal});
+          await yieldToReply(reply);
+        };
         const timer=setTimeout(reply.resolve,1000);
         timer.unref();
         const finish=()=>{clearTimeout(timer);reply.resolve();};
         try{
           await dispatchPrivateCommand(host.client, call, commands.filter(c=>commandEnabled(c.module,c.name)), {
-            signal,root:scope,receivedAt,beforePage:()=>yieldToReply(reply),
+            signal,root:scope,receivedAt,beforePage,
             watchDisplay:(id,operation,listener,...rest)=>watchDisplay(id,operation,listener && (async event=>{
               try{return await listener(event);}finally{finish();}
             }),...rest)
@@ -325,6 +334,7 @@ try {
       for(const root of [...channelChanges]){
         channelChanges.delete(root);
         try{
+          scanningRoot=root;
           const channels=await listCommunityChannels(host.client,root,signal,yieldToReply);
           if(!channels)break;
           for(const [id,channel] of channelRoots)if(channel.root===root && !channels.has(id)){channelRoots.delete(id);dirtyChannels.delete(id);}
@@ -336,6 +346,8 @@ try {
           }
         }
         catch(error){if(!signal.aborted)terminalLog('Channel key delivery pending',{source:'morsbot.worker',level:'warn',communityId:root,fields:{code:error.code ?? error.name}});}
+        finally{scanningRoot=undefined;}
+        await yieldToReply();
         await refreshOffers(root,true);
         // Opening the composer on connection triggers a catalog read.
         if(connecting.has(root) && !signal.aborted){
