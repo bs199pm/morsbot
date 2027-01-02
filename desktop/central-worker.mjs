@@ -130,18 +130,34 @@ try {
   }
   let nextPass = Promise.withResolvers();
   const wake = () => nextPass.resolve();
-  const renewPresence = new Set();
-  const presenceTimers = new Map();
-  async function publishPresence() {
-    const scopeId=identity.identityId;
-    const receipt=await host.client.signals.publish({scopeId,kind:'presence',active:true,presence:music.inCall?'busy':'online'},{signal:lifetime.signal});
-    clearTimeout(presenceTimers.get(scopeId));
-    presenceTimers.set(scopeId,setTimeout(()=>{
-      renewPresence.add(scopeId);
-      wake();
-    },Math.max(1,Number(receipt.expiresAt)*1000-Date.now()-5000)));
-  }
-  music.onCallChanged=()=>{renewPresence.add(identity.identityId);wake();};
+  // The server grants 30 seconds. Renew midway, independently of channel
+  // scans and command catalog work, and keep only one publish in flight.
+  let presenceTimer,publishing,offersDue=false,retryMs=1000;
+  const publishPresence=()=>{
+    if(lifetime.signal.aborted || publishing)return publishing;
+    clearTimeout(presenceTimer);
+    const busy=music.inCall;
+    const started=performance.now();
+    publishing=(async()=>{
+      let next;
+      try{
+        const signal=AbortSignal.any([lifetime.signal,AbortSignal.timeout(10000)]);
+        await host.client.signals.publish({scopeId:identity.identityId,kind:'presence',active:true,presence:busy?'busy':'online'},{signal});
+        retryMs=1000;
+        next=Math.max(0,15000-(performance.now()-started));
+        offersDue=true;
+        wake();
+      }catch(error){
+        if(lifetime.signal.aborted)return;
+        terminalLog('Account presence renewal failed',{source:'morsbot.worker',level:'warn',fields:{code:error.code ?? error.name}});
+        next=retryMs;
+        retryMs=Math.min(10000,retryMs*2);
+      }
+      if(!lifetime.signal.aborted)presenceTimer=setTimeout(publishPresence,busy===music.inCall?next:0);
+    })().finally(()=>{publishing=undefined;});
+    return publishing;
+  };
+  music.onCallChanged=publishPresence;
   await publishPresence();
   const displayReceipts=new Map();
   // A channel scan may take seconds. Read display receipts independently
@@ -383,14 +399,8 @@ try {
           clearTimeout(profileRetry);profileRetry=undefined;profileAttempts=0;
         }
       }
-      for(const accountId of [...renewPresence]){
-        renewPresence.delete(accountId);
-        try { await publishPresence(); }
-        catch(error) {
-          if(!signal.aborted) terminalLog('Account presence renewal failed',{source:'morsbot.worker',level:'warn',fields:{code:error.code ?? error.name}});
-          if(error.status===503 && !signal.aborted) presenceTimers.set(accountId,setTimeout(()=>{renewPresence.add(accountId);wake();},2000));
-          continue;
-        }
+      if(offersDue){
+        offersDue=false;
         for(const scopeId of scopes.keys())await refreshOffers(scopeId);
       }
       for(const id of [...dirtyChannels]){
@@ -439,13 +449,10 @@ try {
     for(const retry of pendingNotices.values())clearTimeout(retry.timer);
     await music.shutdown();
     clearTimeout(admissionTimer);
-    for(const timer of presenceTimers.values()) clearTimeout(timer);
-    const shutdown=AbortSignal.timeout(3500);
-    for(const scopeId of presenceTimers.keys()){
-      if(shutdown.aborted)break;
-      try { await host.client.signals.publish({scopeId,kind:'presence',active:false},{signal:shutdown}); }
-      catch(error) { terminalLog('Presence will expire on the server',{source:'morsbot.worker',level:'warn',fields:{code:error.code ?? error.name}}); }
-    }
+    clearTimeout(presenceTimer);
+    await publishing;
+    try { await host.client.signals.publish({scopeId:identity.identityId,kind:'presence',active:false},{signal:AbortSignal.timeout(3500)}); }
+    catch(error) { terminalLog('Presence will expire on the server',{source:'morsbot.worker',level:'warn',fields:{code:error.code ?? error.name}}); }
     await Promise.all(commandReaders.values());
     await Promise.all(displayTasks.values());
     await monitor.catch(error=>{if(error.name!=='AbortError') throw error;});
