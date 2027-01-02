@@ -1,4 +1,3 @@
-import {setTimeout as delay} from 'node:timers/promises';
 import {slashCommands} from '@pulchra/standard-library/commands';
 import {enableCentralCards} from '../.build/modules/shared/render-card.js';
 import {MorsbotModule} from '../.build/modules/morsbot.js';
@@ -133,6 +132,18 @@ try {
   // The server grants 30 seconds. Renew midway, independently of channel
   // scans and command catalog work, and keep only one publish in flight.
   let presenceTimer,publishing,offersDue=false,retryMs=1000;
+  // Periodic renewal can wait briefly for foreground work. Do not hold the
+  // worker loop, roster changes or consumed offers behind a long command.
+  let activeCommands=0,offerTimer;
+  const scheduleOffers=()=>{
+    if(offersDue || offerTimer)return;
+    if(!activeCommands){offersDue=true;wake();return;}
+    offerTimer=setTimeout(()=>{
+      offerTimer=undefined;
+      offersDue=true;
+      wake();
+    },3000);
+  };
   const publishPresence=()=>{
     if(lifetime.signal.aborted || publishing)return publishing;
     clearTimeout(presenceTimer);
@@ -145,8 +156,7 @@ try {
         await host.client.signals.publish({scopeId:identity.identityId,kind:'presence',active:true,presence:busy?'busy':'online'},{signal});
         retryMs=1000;
         next=Math.max(0,15000-(performance.now()-started));
-        offersDue=true;
-        wake();
+        scheduleOffers();
       }catch(error){
         if(lifetime.signal.aborted)return;
         terminalLog('Account presence renewal failed',{source:'morsbot.worker',level:'warn',fields:{code:error.code ?? error.name}});
@@ -165,7 +175,9 @@ try {
   const displayChanges=new Set();
   const displayTasks=new Map();
   function checkDisplay(scopeId){
-    if(!displayReceipts.has(scopeId) || signal.aborted)return;
+    const pending=displayReceipts.get(scopeId);
+    if(!pending || signal.aborted)return;
+    clearTimeout(pending.catchUp);
     displayChanges.add(scopeId);
     pumpDisplays();
   }
@@ -203,18 +215,23 @@ try {
     }
   }
   function watchDisplay(scopeId,operationId,listener,communityId,attribution){
-    // Signed display receipts can arrive after the first reply reaches the user.
-    if(displayReceipts.size>=1024) displayReceipts.delete(displayReceipts.keys().next().value);
-    displayReceipts.set(scopeId,{operationId,listener,communityId,attribution,expires:Date.now()+86400000});
-    checkDisplay(scopeId);
+    // A scope hint or reconnect starts the read immediately. Avoid occupying
+    // a reader with our own write before the caller can acknowledge display.
+    // One catch-up covers a receipt that raced registration.
+    if(displayReceipts.size>=1024){
+      const oldest=displayReceipts.keys().next().value;
+      clearTimeout(displayReceipts.get(oldest).catchUp);
+      displayReceipts.delete(oldest);
+    }
+    clearTimeout(displayReceipts.get(scopeId)?.catchUp);
+    const catchUp=setTimeout(checkDisplay,150,scopeId);
+    catchUp.unref();
+    displayReceipts.set(scopeId,{operationId,listener,communityId,attribution,catchUp,expires:Date.now()+86400000});
   }
-  // Directory pages compete with replies for host access. Let the newest
-  // command finish its reply (including display updates) before the next
-  // bulk read. Bound each wait so offline clients cannot stall a scan.
-  let latestReply,scanningRoot;
-  function yieldToReply(owner){
-    if(latestReply!==owner)return latestReply?.promise;
-  }
+  // Only background scans should yield. Interactive directory reads must
+  // never wait for another command's reply or display receipt.
+  let latestReply;
+  const yieldToReply=()=>latestReply?.promise;
   const commandReaders=new Map();
   const commandNames=new Map(commandCatalog(commands).map(c=>[c.commandId,c.name]));
   const consumedOffers=new Map();
@@ -225,25 +242,24 @@ try {
         process.send?.({type:'metrics',events:1});
         const startedAt=Date.now();
         const reply=latestReply=Promise.withResolvers();
-        // During a directory refresh, allow queued invocations to reach
-        // dispatch before another expensive first page takes the host.
-        const busy=scanningRoot===scope || channelChanges.has(scope);
-        const beforePage=async()=>{
-          const remaining=receivedAt+300-performance.now();
-          if(busy && latestReply===reply && remaining>0)await delay(remaining,undefined,{signal});
-          await yieldToReply(reply);
-        };
         const timer=setTimeout(reply.resolve,1000);
         timer.unref();
         const finish=()=>{clearTimeout(timer);reply.resolve();};
+        activeCommands++;
         try{
           await dispatchPrivateCommand(host.client, call, commands.filter(c=>commandEnabled(c.module,c.name)), {
-            signal,root:scope,receivedAt,beforePage,
+            signal,root:scope,receivedAt,
             watchDisplay:(id,operation,listener,...rest)=>watchDisplay(id,operation,listener && (async event=>{
               try{return await listener(event);}finally{finish();}
             }),...rest)
           });
         }finally{
+          activeCommands--;
+          if(!activeCommands && offerTimer){
+            clearTimeout(offerTimer);
+            offerTimer=undefined;
+            scheduleOffers();
+          }
           if(!displayReceipts.get(call.scopeId)?.listener)finish();
         }
         if(process.env.PULCHRA_COMMAND_TRACE==='1')terminalLog('Command completed',{source:'morsbot.command',command:commandNames.get(call.commandId),
@@ -278,7 +294,7 @@ try {
   let activationDelay=1000;
   signal.addEventListener('abort',wake,{once:true});
   const monitor = (async()=>{
-    try { for await (const hint of host.client.notification.scopeChanges({signal})) {
+    try { for await (const hint of host.client.notification.scopeChanges({signal,excludeUploads:true})) {
       for(const id of hint??channelRoots.keys()){
         const channel=channelRoots.get(id);
         if(channel?.pending)channelChanges.add(channel.root);
@@ -350,7 +366,6 @@ try {
       for(const root of [...channelChanges]){
         channelChanges.delete(root);
         try{
-          scanningRoot=root;
           const channels=await listCommunityChannels(host.client,root,signal,yieldToReply);
           if(!channels)break;
           for(const [id,channel] of channelRoots)if(channel.root===root && !channels.has(id)){channelRoots.delete(id);dirtyChannels.delete(id);}
@@ -362,7 +377,6 @@ try {
           }
         }
         catch(error){if(!signal.aborted)terminalLog('Channel key delivery pending',{source:'morsbot.worker',level:'warn',communityId:root,fields:{code:error.code ?? error.name}});}
-        finally{scanningRoot=undefined;}
         await yieldToReply();
         await refreshOffers(root,true);
         // Opening the composer on connection triggers a catalog read.
@@ -451,6 +465,7 @@ try {
     clearTimeout(admissionTimer);
     clearTimeout(presenceTimer);
     await publishing;
+    clearTimeout(offerTimer);
     try { await host.client.signals.publish({scopeId:identity.identityId,kind:'presence',active:false},{signal:AbortSignal.timeout(3500)}); }
     catch(error) { terminalLog('Presence will expire on the server',{source:'morsbot.worker',level:'warn',fields:{code:error.code ?? error.name}}); }
     await Promise.all(commandReaders.values());

@@ -105,7 +105,10 @@ export class StatsModule {
     }
   }
   private async card(client: CommandClient, notice = '') {
-    const state = await this.read(client), category = await this.categories.data(client, state.category), channel = await this.channels.data(client, state.channel);
+    const state = await this.read(client);
+    const [category, channel] = await Promise.all([
+      this.categories.data(client, state.category), this.channels.data(client, state.channel)
+    ]);
     return renderEmbed(StatsSettingsEmbed, {enabled: state.enabled, categoryId: state.category, categoryChoice: category.choice, categoryDirectoryVersion: category.directoryVersion,
       categoryLabel: category.categoryLabel, channelId: state.channel, choice: channel.choice, directoryVersion: channel.directoryVersion,
       channelLabel: channel.channelLabel, revision: String(state.revision), notice,
@@ -133,7 +136,9 @@ export class StatsModule {
         if (typeof enabled !== 'boolean') throw new Error('Choose whether Stats is enabled.');
         this.invalidateChannels(context.client);
         if (enabled) {
-          const category = await this.categories.resolve(context.client, context.options), channel = await this.channels.resolve(context.client, context.options);
+          const [category, channel] = await Promise.all([
+            this.categories.resolve(context.client, context.options), this.channels.resolve(context.client, context.options)
+          ]);
           if (typeof category !== 'string' || !(await this.categories.load(context.client)).some(c => c.id === category)) throw new Error('Choose an existing stats category.');
           if (typeof channel !== 'string' || !(await this.channels.load(context.client)).some(c => c.id === channel)) throw new Error('Choose an existing award channel.');
           if (!await context.client.permission.can('sendEmbed', {channelId: channel})) throw new Error('I need View channels, Send messages and Share media in the award channel.');

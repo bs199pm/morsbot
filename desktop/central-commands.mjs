@@ -28,6 +28,21 @@ function moduleId(id, prefix) {
   return Buffer.from(bits.slice(0,256).match(/.{8}/g).map(byte=>parseInt(byte,2))).toString('hex');
 }
 
+// The host projects our own writes at receipt time. A fresh server revision
+// lets us use that verified projection without replaying the community log.
+export async function readRoleDirectory(client,root,signal,capabilities){
+  const options={signal};
+  const [local,access]=await Promise.all([client.roles.list(root,options),capabilities()]);
+  if(local.scopeId!==root || access.scopeId!==root)throw Error('Role catalog scope mismatch.');
+  let page=local;
+  if(BigInt(page.revision)<BigInt(access.communityRevision)){
+    while((await client.message.sync(root,{catchUp:true,signal})).hasMore){}
+    page=await client.roles.list(root,options);
+  }
+  if(page.scopeId!==root || page.revision!==access.communityRevision)throw Error('Role catalog is synchronizing.');
+  return [page,access];
+}
+
 function memberDirectory(client, root, signal, readOnce, callerIdentity) {
   return async request=>{
     const {kind,filter,cursor}=request;
@@ -114,11 +129,7 @@ function memberDirectory(client, root, signal, readOnce, callerIdentity) {
       return {kind,policy_revision:access.communityRevision,effective_permissions:String(access.permissions)};
     }
     if(kind==='list_roles'){
-      const [page,access]=await Promise.all([readOnce('roles',async()=>{
-        while((await client.message.sync(root,{catchUp:true,signal})).hasMore){}
-        return client.roles.list(root,{signal});
-      }),capabilities()]);
-      if(page.revision!==access.communityRevision)throw Error('Role catalog is synchronizing.');
+      const [page,access]=await readOnce('roles',()=>readRoleDirectory(client,root,signal,capabilities));
       // Use the same revision for the choices and the authenticated caller's
       // assignments. The server checks membership and authority on each write.
       const caller=request.includeCaller ? {
@@ -288,7 +299,7 @@ export function commandOfferRefresher(client,botIdentity,commands,issuers,signal
 }
 
 /** Only describe calls that the bot's own unlocked host can currently open. */
-export async function* pendingCommands(client, scopeId, {signal,ids=null,skip=()=>false,concurrency=1} = {}) {
+export async function* pendingCommands(client, scopeId, {signal,skip=()=>false,concurrency=1} = {}) {
   // A simultaneous admission refresh can temporarily occupy local custody.
   // Retry only reads for the same page or invocation, before yielding any work.
   async function read(operation) {
@@ -296,13 +307,13 @@ export async function* pendingCommands(client, scopeId, {signal,ids=null,skip=()
       try { return await operation(); }
       catch (error) {
         if (error.status!==503 || attempt>=4) throw error;
-        await delay(100 * 2**attempt,undefined,{signal});
+        await delay(100 * 2**attempt,undefined,{signal:intake});
       }
     }
   }
   async function open(id) {
     try {
-      const call=await read(()=>client.bot.openCall({scopeId:id},{signal}));
+      const call=await read(()=>client.bot.openCall({scopeId:id},{signal:intake}));
       if(call.scopeId!==id)throw Error('Invalid private command scope.');
       return {call};
     }catch(error){
@@ -310,23 +321,48 @@ export async function* pendingCommands(client, scopeId, {signal,ids=null,skip=()
       return {error};
     }
   }
-  let after='';
-  do {
-    const page=ids===null ? await read(()=>client.bot.pending({scopeId,after},{signal})) : {items:ids,next:null};
-    const items=[...new Set(page.items)].filter(id=>!skip(id));
-    // Overlap independent host reads, but deliver in order so interactions
-    // on the same card cannot overtake each other.
-    for(let i=0;i<items.length;i+=concurrency){
-      signal?.throwIfAborted();
-      const batch=items.slice(i,i+concurrency).map(open);
-      for(const result of batch){
-        const {call,error}=await result;
-        if(error)throw error;
-        if(call)yield call;
+  // Read ahead across notification boundaries, with the same bound for
+  // single-call hints and catch-up pages. Only hand off in arrival order.
+  const stop=new AbortController();
+  const intake=AbortSignal.any([signal,stop.signal]);
+  async function* incoming(){
+    for await(const ids of client.bot.invocationChanges(scopeId,{signal:intake})){
+      if(ids!==null){yield* ids;continue;}
+      let after='';
+      do{
+        let page;
+        try{page=await read(()=>client.bot.pending({scopeId,after},{signal:intake}));}
+        catch(error){if(error.status===403)break;throw error;}
+        yield* page.items;
+        after=page.next;
+      }while(after);
+    }
+  }
+  const source=incoming(),opening=new Map();
+  let next,ended;
+  try{
+    while(!intake.aborted && (!ended||opening.size)){
+      if(!ended && opening.size<concurrency){
+        next??=source.next().catch(error=>({done:true,error}));
+      }
+      const first=opening.values().next().value;
+      const result=next && first ? await Promise.race([first,next]) : await (first??next);
+      if('done' in result){
+        next=undefined;
+        if(result.done){ended=result;continue;}
+        const id=result.value;
+        if(!opening.has(id)&&!skip(id))opening.set(id,open(id));
+      }else{
+        opening.delete(opening.keys().next().value);
+        if(result.error)throw result.error;
+        if(result.call)yield result.call;
       }
     }
-    after=page.next;
-  } while(after);
+    if(ended?.error)throw ended.error;
+  }finally{
+    stop.abort();
+    await source.return();
+  }
 }
 
 // An initial handshake consumes an addressed one-time prekey.
@@ -351,13 +387,29 @@ export async function listCommunityChannels(client,root,signal,beforePage){
   }while(!signal.aborted);
 }
 
-async function publishControls(client,signal,scopeId,operationId,objectRevision,controls){
-    if(!controls.length)return;
+async function writeCard(client,signal,request,card){
+  const editing=!!request.operationId;
+  const write=input=>editing ? client.message.edit(input,{signal}) : client.message.send(input,{signal});
+  const input={...request,text:card.text};
+  if(!card.controls.length)return write(input);
+  try{
+    return await write({...input,controls:card.controls});
+  }catch(error){
+    // SDK 0.2.340 rejects the new field locally, before sending any request.
+    // Never retry a host rejection or a write with an uncertain outcome.
+    if(error.code!=='invalid_request'||error.status!=null||error.uncertain)throw error;
+    const result=await write(input);
+    if(!editing && result.status!=='accepted')return result;
+    const scopeId=request.scopeId;
+    const operationId=editing ? request.operationId : encodedId('op_',Buffer.from(result.operationId,'base64'));
+    const objectRevision=editing ? Number(result.objectRevision) : 1;
     const controlRequest=createHash('sha256').update(JSON.stringify(['card-controls',scopeId,operationId,objectRevision])).digest('hex').slice(0,32);
-    await client.bot.replyAction({scopeId,operationId,requestId:controlRequest,change:{kind:'controls',objectRevision,actions:controls}},{signal});
+    await client.bot.replyAction({scopeId,operationId,requestId:controlRequest,change:{kind:'controls',objectRevision,actions:card.controls}},{signal});
+    return result;
+  }
 }
 
-function communityClient(client,root,call,signal,replyPrivate,assessing=false,beforePage){
+function communityClient(client,root,call,signal,replyPrivate,assessing=false){
   // One read-only /community invocation. Never share snapshots with a Sync button.
   const reads=assessing ? new Map() : null;
   const readOnce=(key,load)=>{
@@ -372,10 +424,7 @@ function communityClient(client,root,call,signal,replyPrivate,assessing=false,be
     return encodedId('scope_',Buffer.from(id.slice(10),'hex'));
   };
   const channelPage=async(cursor,noticeChannel)=>{
-    const list=async()=>{
-      await beforePage?.();
-      return client.channel.list({parentScopeId:root,after:Number(cursor??0)},{signal});
-    };
+    const list=()=>client.channel.list({parentScopeId:root,after:Number(cursor??0)},{signal});
     let page=await list(),refreshed=false;
     for(const row of page.channels){
       if(row.keyStatus==='available')continue;
@@ -401,7 +450,7 @@ function communityClient(client,root,call,signal,replyPrivate,assessing=false,be
   async function finishUpload(fileId){
     let previousChunks=-1;
     for(;;){
-      const result=await client.file.upload(fileId,{signal});
+      const result=await client.file.upload(fileId,{signal,firstBatch:true});
       if(result.availableRemotely)return;
       if(result.status==='quota')throw Error('The server rejected the file because the storage quota is full.');
       if(result.status!=='uploading'||result.uploadedChunks<=previousChunks)throw Error('The host could not advance the file upload.');
@@ -551,8 +600,15 @@ function communityClient(client,root,call,signal,replyPrivate,assessing=false,be
       const id='sb_'+operation_id.slice(0,28);
       const audio=await client.file.create({requestId:operation_id.slice(32),scopeId:root,filename:name+'.wav',
         mimeType:'audio/wav',contentBase64:content_base64},{signal});
-      await finishUpload(audio.fileId);
-      const image=image_base64?await uploadImage(root,'soundbite-image',image_base64,operation_id,true):null;
+      // Drain both uploads before reporting a failure so a retry cannot
+      // race an unfinished upload of the same file.
+      const [sound,art]=await Promise.allSettled([
+        finishUpload(audio.fileId),
+        image_base64?uploadImage(root,'soundbite-image',image_base64,operation_id,true):null
+      ]);
+      if(sound.status==='rejected')throw sound.reason;
+      if(art.status==='rejected')throw art.reason;
+      const image=art.value;
       await client.soundbites.change({scopeId:root,requestId:operation_id.slice(0,32),revision:0,
         change:{kind:'put',soundbite:{id,name,audioId:audio.fileId,imageId:image?.fileId??null}}},{signal});
       return {id};
@@ -700,10 +756,9 @@ function communityClient(client,root,call,signal,replyPrivate,assessing=false,be
       if(!await can('sendEmbed',options))throw Error('The bot cannot post embeds in the selected channel.');
       const scopeId=encodedId('scope_',Buffer.from(options.channelId??channelId,'hex'));
       const card=prepareCard(JSON.parse(rendered),'',encodedId);
-      const sent=await client.message.send({requestId:options.operationId.slice(0,32),scopeId,text:card.text},{signal});
+      const sent=await writeCard(client,signal,{requestId:options.operationId.slice(0,32),scopeId},card);
       if(sent.status!=='accepted')throw Error('The bot post is pending host acceptance.');
       const bytes=Buffer.from(sent.operationId,'base64');
-      await publishControls(client,signal,scopeId,encodedId('op_',bytes),1,card.controls);
       return {id:bytes.toString('hex')};
     },dismissPrivateReply:async(id,options)=>{
       if(!/^[a-f0-9]{64}$/.test(options.originalCallId)||!/^[a-f0-9]{64}$/.test(id))throw Error('Invalid poll setup.');
@@ -721,8 +776,7 @@ function communityClient(client,root,call,signal,replyPrivate,assessing=false,be
       if((await client.channel.policy(scopeId,{signal})).parentScopeId!==root ||
         (await client.message.get(scopeId,operationId,{signal})).message?.authorIdentity!==call.botIdentity)throw Error('Invalid bot message.');
       const card=prepareCard(JSON.parse(content.embedHtml),content.text??'',encodedId);
-      const result=await client.message.edit({requestId:options.operationId.slice(0,32),scopeId,operationId,objectRevision,text:card.text},{signal});
-      await publishControls(client,signal,scopeId,operationId,Number(result.objectRevision),card.controls);
+      await writeCard(client,signal,{requestId:options.operationId.slice(0,32),scopeId,operationId,objectRevision},card);
       return {id};
     },delete:async(id,objectRevision,options)=>{
       const scopeId=encodedId('scope_',Buffer.from(options.channelId,'hex'));
@@ -736,9 +790,8 @@ function communityClient(client,root,call,signal,replyPrivate,assessing=false,be
     },editPrivateReply:async(id,original,content,options)=>{
       if(id!==original || options.channelId!==channelId)throw Error('Invalid private reply target.');
       const card=content.embedHtml && prepareCard(JSON.parse(content.embedHtml),content.text??'',encodedId);
-      const result=await client.message.edit({requestId:options.operationId.slice(0,32),scopeId:call.scopeId,operationId:id,objectRevision:1,text:card?card.text:content.text},{signal});
-      if(card)await publishControls(client,signal,call.scopeId,id,Number(result.objectRevision),card.controls);
-      return result;
+      const edit={requestId:options.operationId.slice(0,32),scopeId:call.scopeId,operationId:id,objectRevision:1};
+      return card ? writeCard(client,signal,edit,card) : client.message.edit({...edit,text:content.text},{signal});
     }}};
 }
 
@@ -812,7 +865,7 @@ export async function startCommunitySchedules(client,root,botIdentity,signal,log
   }
 }
 
-export async function dispatchPrivateCommand(client, call, commands, {signal,root,receivedAt=performance.now(),watchDisplay,beforePage} = {}) {
+export async function dispatchPrivateCommand(client, call, commands, {signal,root,receivedAt=performance.now(),watchDisplay} = {}) {
   const command = commands.find(candidate => commandId(candidate.name,candidate.requiredPermissions ?? '0') === call.commandId);
   // Each private invocation scope belongs to exactly one caller. A duplicate
   // delivery retries the same reply operation and cannot widen its audience.
@@ -825,8 +878,8 @@ export async function dispatchPrivateCommand(client, call, commands, {signal,roo
     const text=card ? card.text : content?.embedTree && typeof content.text==='string'
       ? 'pulchra.bot-card.v1\n'+JSON.stringify({text:content.text,tree:content.embedTree}) : content;
     if (typeof text !== 'string') throw Error('A text reply is required.');
-    const receipt=await client.message.send({requestId, scopeId:call.scopeId, text}, {signal});
-    if(card)await publishControls(client,signal,call.scopeId,encodedId('op_',Buffer.from(receipt.operationId,'base64')),1,card.controls);
+    const receipt=card ? await writeCard(client,signal,{requestId,scopeId:call.scopeId},card)
+      : await client.message.send({requestId, scopeId:call.scopeId, text}, {signal});
     if(watchDisplay && receipt.status==='accepted'){
       const operationId=encodedId('op_',Buffer.from(receipt.operationId,'base64'));
       watchDisplay(call.scopeId,operationId,displayed,root,attribution);
@@ -856,7 +909,7 @@ export async function dispatchPrivateCommand(client, call, commands, {signal,roo
     if(options.channel!==call.sourceScopeId)return replyPrivate('Run this command in the channel you want to clear.');
     options.channel=channelId;
   }
-  const moduleClient=communityClient(client,root,call,signal,replyPrivate,call.kind==='command' && command?.name==='community',beforePage);
+  const moduleClient=communityClient(client,root,call,signal,replyPrivate,call.kind==='command' && command?.name==='community');
   if(call.kind==='interaction'){
     const source=call.source;
     await client.message.sync(source.scopeId,{catchUp:true,signal});
@@ -897,9 +950,8 @@ export async function dispatchPrivateCommand(client, call, commands, {signal,roo
         next=tree;
       }
       const card=prepareCard(next,JSON.parse(message.text).title,encodedId);
-      const result=await client.message.edit({requestId,scopeId:source.scopeId,operationId:source.operationId,
-        objectRevision:Number(source.objectRevision),interactionScopeId:call.scopeId,text:card.text},{signal});
-      await publishControls(client,signal,source.scopeId,source.operationId,Number(result.objectRevision),card.controls);
+      await writeCard(client,signal,{requestId,scopeId:source.scopeId,operationId:source.operationId,
+        objectRevision:Number(source.objectRevision),interactionScopeId:call.scopeId},card);
       return {id:source.operationId};
     };
     return withLogContext(attribution,()=>interactions[button.id]({id:moduleId(call.scopeId,'scope_'),userId:moduleId(call.callerIdentity,'pid_'),

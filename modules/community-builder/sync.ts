@@ -77,12 +77,25 @@ export class CommunitySync {
     : section === 'permissions' ? permissionTotal(this.setup) : section === 'emojis' ? this.setup.emojis.length : section === 'roles' ? this.setup.roles.length : section === 'categories'
     ? this.setup.categories.filter(group => group.name !== 'Uncategorized').length : this.setup.categories.reduce((sum, group) => sum + group.channels.length, 0);}
   async snapshot(): Promise<Snapshot> {
-    return {groups: await this.rows('channel_groups'), channels: (await this.rows('channels')).filter(row => !row.internal)};
+    const [groups, channels] = await Promise.all([this.rows('channel_groups'), this.rows('channels')]);
+    return {groups, channels: channels.filter(row => !row.internal)};
   }
   async assess(): Promise<Baseline> {
     this.matches.clear();
     const result = Object.fromEntries(sections.map(section => [section,
       {matched: 0, total: this.total(section as Section), blocked: 0, percent: null, error: ''}])) as Baseline;
+    // Directory reads are independent of the profile and rules. Keep their
+    // failures separate so a missing channel page cannot hide category results.
+    const directory = Promise.allSettled([this.rows('channel_groups'), this.rows('channels')]);
+    const assessAssets = async (section: 'emojis' | 'soundbites') => {
+      const entries = this.setup[section];
+      if (!entries?.length) return;
+      try {
+        const names = await (section === 'emojis' ? this.emojiNames() : this.soundbiteNames());
+        for (const spec of entries) this.score(result, section, spec.name, [names.has(spec.name)]);
+      } catch (error) {result[section].error = (error as Error).message;}
+    };
+    const emojiCheck = assessAssets('emojis'), soundbiteCheck = assessAssets('soundbites');
     if (result.community.total) try {
       const profile = await this.profile(false);
       result.community.matched = profile.matched;
@@ -105,10 +118,11 @@ export class CommunitySync {
       }
     } catch (error) {result.rules.error = (error as Error).message; result.rules.blocked = 1;}
     let state: Snapshot | undefined;
-    let groups: Row[] | undefined;
-    try {groups = await this.rows('channel_groups');}
-    catch (error) {result.categories.error = result.channels.error = `Could not load categories: ${(error as Error).message}`;}
-    if (groups) {
+    const [categories, channels] = await directory;
+    if (categories.status === 'rejected') {
+      result.categories.error = result.channels.error = `Could not load categories: ${categories.reason?.message ?? categories.reason}`;
+    } else {
+      const groups = categories.value;
       try {
         let position = 0;
         for (const spec of this.setup.categories) {
@@ -118,8 +132,8 @@ export class CommunitySync {
           position++;
         }
       } catch (error) {result.categories.error = (error as Error).message;}
-      try {state = {groups, channels: (await this.rows('channels')).filter(row => !row.internal)};}
-      catch (error) {result.channels.error = `Could not load channels: ${(error as Error).message}`;}
+      if (channels.status === 'fulfilled') state = {groups, channels: channels.value.filter(row => !row.internal)};
+      else result.channels.error = `Could not load channels: ${channels.reason?.message ?? channels.reason}`;
     }
     const assessChannels = async (state: Snapshot) => {
       try {
@@ -186,14 +200,6 @@ export class CommunitySync {
         this.score(result, 'roles', spec.name, checks);
       }
     } catch (error) {result.roles.error = (error as Error).message;}
-    if (this.setup.emojis.length) try {
-      const names = await this.emojiNames();
-      for (const spec of this.setup.emojis) this.score(result, 'emojis', spec.name, [names.has(spec.name)]);
-    } catch (error) {result.emojis.error = (error as Error).message;}
-    if (this.setup.soundbites?.length) try {
-      const names = await this.soundbiteNames();
-      for (const spec of this.setup.soundbites) this.score(result, 'soundbites', spec.name, [names.has(spec.name)]);
-    } catch (error) {result.soundbites.error = (error as Error).message;}
     if (result.permissions.total) try {
       if (!state) throw new Error(result.channels.error);
       await new PermissionSync(this.setup, state, value => this.call(this.client.permission.admin, value)).run(false, undefined,
@@ -205,7 +211,7 @@ export class CommunitySync {
         (key, checks) => this.score(result, 'moderation', key, checks));
       Object.assign(result.moderation, {blocked: assessed.blocked, error: assessed.error});
     } catch (error) {result.moderation.error = (error as Error).message; result.moderation.blocked = result.moderation.total;}
-    await channelCheck;
+    await Promise.all([channelCheck, emojiCheck, soundbiteCheck]);
     for (const metric of Object.values(result)) if (!metric.error && metric.total) metric.percent = Math.floor(metric.matched * 100 / metric.total + 1e-8);
     this.baseline = result;
     return result;

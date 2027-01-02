@@ -75,8 +75,10 @@ export class TrialsModule {
     page = Math.max(0, Math.min(Number.isSafeInteger(page) ? page : 0, Math.ceil(active.length / pageSize) - 1));
     let picker = {};
     try {
-      const category = await this.categories.data(client, state.category);
-      picker = {...await this.channels.data(client, state.reviewChannel), categoryDirectoryVersion: category.directoryVersion,
+      const [category, channel] = await Promise.all([
+        this.categories.data(client, state.category), this.channels.data(client, state.reviewChannel)
+      ]);
+      picker = {...channel, categoryDirectoryVersion: category.directoryVersion,
         categoryChoice: category.choice, categoryLabel: category.categoryLabel,
         script: trialsSettingsScript((await this.channels.load(client)).map(c => c.name), (await this.categories.load(client)).map(c => c.name))};
     }
@@ -296,7 +298,9 @@ export class TrialsModule {
         else {
           try {
             this.invalidateChannels(context.client);
-            const channel = await this.channels.resolve(context.client, options), category = await this.categories.resolve(context.client, options);
+            const [channel, category] = await Promise.all([
+              this.channels.resolve(context.client, options), this.categories.resolve(context.client, options)
+            ]);
             if (typeof channel !== 'string' || !(channel === '' || (await this.channels.load(context.client)).some(c => c.id === channel))) throw new Error('Choose an existing review channel.');
             if (typeof category !== 'string' || !(category === '' || (await this.categories.load(context.client)).some(c => c.id === category))) throw new Error('Choose an existing trial category.');
             if (options.enabled && (!category || !channel)) throw new Error('Choose a category and review channel before enabling Trials.');
